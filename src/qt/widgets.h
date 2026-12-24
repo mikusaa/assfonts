@@ -21,6 +21,7 @@
 
 #include <QAbstractButton>
 #include <QButtonGroup>
+#include <QComboBox>
 #include <QFrame>
 #include <QLabel>
 #include <QPushButton>
@@ -71,6 +72,17 @@ class SegmentedControl : public QFrame {
 
  private:
   QButtonGroup* group_;
+};
+
+class StyledComboBox : public QComboBox {
+  Q_OBJECT
+
+ public:
+  explicit StyledComboBox(QWidget* parent = nullptr);
+
+ protected:
+  void paintEvent(QPaintEvent* event) override;
+  void showPopup() override;
 };
 
 namespace ui {

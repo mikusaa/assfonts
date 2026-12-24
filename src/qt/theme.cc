@@ -19,6 +19,8 @@
 
 #include "theme.h"
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QHash>
 #include <QLibrary>
@@ -26,7 +28,10 @@
 #include <QPainterPath>
 #include <QPalette>
 #include <QPixmap>
+#include <QProxyStyle>
+#include <QStyleFactory>
 #include <QStyleHints>
+#include <QStyleOption>
 #include <QWidget>
 
 #ifdef _WIN32
@@ -137,19 +142,33 @@ QPushButton[segmentItem="true"] {
 QPushButton[segmentItem="true"]:hover { color: @text; }
 QPushButton[segmentItem="true"]:checked { background: @segment_on; color: @text; }
 
-QLineEdit, QComboBox {
+QLineEdit {
   min-height: 30px; border: 1px solid @border_strong; border-radius: 8px;
   padding: 0 10px; background: @card; selection-background-color: @accent;
 }
-QLineEdit:focus, QComboBox:focus { border-color: @accent; }
-QComboBox::drop-down { border: 0; width: 24px; subcontrol-origin: padding; subcontrol-position: center right; }
-QComboBox::down-arrow {
-  width: 0; height: 0; margin-right: 4px;
-  border-left: 4px solid transparent; border-right: 4px solid transparent;
-  border-top: 5px solid @text_muted;
+QComboBox {
+  min-height: 32px; border: 1px solid @border_strong; border-radius: 8px;
+  padding: 0 28px 0 10px; background: @card; color: @text;
 }
-QComboBox QAbstractItemView { background: @card; border: 1px solid @border;
-  selection-background-color: @accent_soft; selection-color: @text; outline: 0; }
+QComboBox:hover { border-color: @text_muted; }
+QLineEdit:focus, QComboBox:focus, QComboBox:on { border-color: @accent; }
+QComboBox::drop-down { border: 0; width: 0px; background: transparent; }
+QComboBox::down-arrow { image: none; width: 0px; height: 0px; border: 0; }
+QComboBox QAbstractItemView, QListView#comboPopup {
+  background: @card; border: 1px solid @border_strong;
+  padding: 4px; outline: 0; color: @text;
+  selection-background-color: @accent_soft; selection-color: @text;
+}
+QComboBox QAbstractItemView::item, QListView#comboPopup::item {
+  min-height: 30px; padding: 0 10px; border-radius: 6px; color: @text;
+  background: transparent;
+}
+QComboBox QAbstractItemView::item:hover, QListView#comboPopup::item:hover {
+  background: @segment_bg; color: @text;
+}
+QComboBox QAbstractItemView::item:selected, QListView#comboPopup::item:selected {
+  background: @accent_soft; color: @text;
+}
 
 QTableWidget {
   border: 0; background: @card; alternate-background-color: @card;
@@ -171,13 +190,7 @@ QPlainTextEdit#log {
   border-bottom-left-radius: 11px; border-bottom-right-radius: 11px;
 }
 
-QCheckBox { spacing: 6px; }
-QCheckBox::indicator {
-  width: 15px; height: 15px; border-radius: 4px;
-  border: 1px solid @border_strong; background: @card;
-}
-QCheckBox::indicator:hover { border-color: @accent; }
-QCheckBox::indicator:checked { background: @accent; border-color: @accent; }
+QCheckBox { spacing: 8px; }
 
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: @border_strong; border-radius: 3px; min-height: 30px; }
@@ -370,7 +383,77 @@ QPainterPath BuildPath(const QString& spec, bool& is_fill) {
   return path;
 }
 
+class ThemeStyle : public QProxyStyle {
+ public:
+  ThemeStyle() : QProxyStyle(QStyleFactory::create("fusion")) {}
+
+  int styleHint(StyleHint hint, const QStyleOption* option = nullptr,
+                const QWidget* widget = nullptr,
+                QStyleHintReturn* return_data = nullptr) const override {
+    if (hint == SH_ComboBox_Popup) {
+      return 0;
+    }
+    return QProxyStyle::styleHint(hint, option, widget, return_data);
+  }
+
+  void drawPrimitive(PrimitiveElement element, const QStyleOption* option,
+                     QPainter* painter,
+                     const QWidget* widget = nullptr) const override {
+    if (element == PE_IndicatorCheckBox && option != nullptr) {
+      const Palette& p = Current();
+      const bool checked = option->state & State_On;
+      const bool enabled = option->state & State_Enabled;
+      const bool hovered = option->state & State_MouseOver;
+
+      painter->save();
+      painter->setRenderHint(QPainter::Antialiasing);
+      if (!enabled) {
+        painter->setOpacity(0.45);
+      }
+
+      const QRectF r = QRectF(option->rect).adjusted(0.75, 0.75, -0.75, -0.75);
+      const qreal size = (std::min)(r.width(), r.height());
+      const QRectF box(r.center().x() - size / 2.0, r.center().y() - size / 2.0,
+                       size, size);
+
+      if (checked) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(p.accent);
+        painter->drawRoundedRect(box, 4.0, 4.0);
+
+        QPen pen(p.accent_text, 1.8);
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+
+        QPainterPath check;
+        check.moveTo(box.left() + box.width() * 0.24,
+                     box.top() + box.height() * 0.52);
+        check.lineTo(box.left() + box.width() * 0.43,
+                     box.top() + box.height() * 0.72);
+        check.lineTo(box.left() + box.width() * 0.78,
+                     box.top() + box.height() * 0.30);
+        painter->drawPath(check);
+      } else {
+        painter->setPen(QPen(hovered ? p.accent : p.border_strong, 1.2));
+        painter->setBrush(p.card);
+        painter->drawRoundedRect(box, 4.0, 4.0);
+      }
+
+      painter->restore();
+      return;
+    }
+
+    QProxyStyle::drawPrimitive(element, option, painter, widget);
+  }
+};
+
 }  // namespace
+
+QStyle* CreateStyle() {
+  return new ThemeStyle;
+}
 
 void Apply(QApplication& app, Mode mode) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)

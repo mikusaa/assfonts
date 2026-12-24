@@ -24,6 +24,7 @@
 #include <QString>
 
 class QApplication;
+class QStyle;
 class QWidget;
 
 namespace theme {
@@ -52,6 +53,10 @@ struct Palette {
   QColor error_bg;
   QColor info;
 };
+
+// Returns a Fusion-based proxy style with custom checkbox drawing and
+// non-popup (dropdown list) QComboBox behavior.
+QStyle* CreateStyle();
 
 void Apply(QApplication& app, Mode mode);
 

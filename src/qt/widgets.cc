@@ -20,8 +20,11 @@
 #include "widgets.h"
 
 #include <QBoxLayout>
+#include <QListView>
 #include <QPainter>
+#include <QPainterPath>
 #include <QStyle>
+#include <QStyledItemDelegate>
 
 #include "theme.h"
 
@@ -138,6 +141,55 @@ void SegmentedControl::SetCurrentIndex(int index) {
 void SegmentedControl::SetItemText(int index, const QString& text) {
   if (group_->button(index) != nullptr) {
     group_->button(index)->setText(text);
+  }
+}
+
+StyledComboBox::StyledComboBox(QWidget* parent) : QComboBox(parent) {
+  setCursor(Qt::PointingHandCursor);
+
+  auto* list_view = new QListView(this);
+  list_view->setObjectName("comboPopup");
+  list_view->setUniformItemSizes(true);
+  list_view->setMouseTracking(true);
+  list_view->setFrameShape(QFrame::NoFrame);
+  list_view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  setView(list_view);
+  setItemDelegate(new QStyledItemDelegate(this));
+}
+
+void StyledComboBox::paintEvent(QPaintEvent* event) {
+  QComboBox::paintEvent(event);
+
+  const theme::Palette& p = theme::Current();
+  const QColor color = isEnabled() ? p.text_muted : p.border_strong;
+
+  QPainter painter(this);
+  painter.setRenderHint(QPainter::Antialiasing);
+  QPen pen(color, 1.6);
+  pen.setCapStyle(Qt::RoundCap);
+  pen.setJoinStyle(Qt::RoundJoin);
+  painter.setPen(pen);
+  painter.setBrush(Qt::NoBrush);
+
+  const qreal cx = width() - 15.0;
+  const qreal cy = height() / 2.0;
+  QPainterPath chevron;
+  chevron.moveTo(cx - 4.0, cy - 2.0);
+  chevron.lineTo(cx, cy + 2.0);
+  chevron.lineTo(cx + 4.0, cy - 2.0);
+  painter.drawPath(chevron);
+}
+
+void StyledComboBox::showPopup() {
+  QComboBox::showPopup();
+  if (QWidget* popup = view()->window()) {
+    if (auto* frame = qobject_cast<QFrame*>(popup)) {
+      frame->setFrameShape(QFrame::NoFrame);
+    }
+    const QPoint origin = mapToGlobal(QPoint(0, 0));
+    if (popup->y() >= origin.y()) {
+      popup->move(popup->x(), origin.y() + height() + 4);
+    }
   }
 }
 

@@ -126,7 +126,7 @@ PackImportDialog::PackImportDialog(const QString& pack_dir,
   auto* target_row = new QHBoxLayout;
   target_row->setSpacing(10);
   target_row->addWidget(ui::Label(tr("Copy to"), "label"));
-  target_combo_ = new QComboBox;
+  target_combo_ = new StyledComboBox;
   for (const auto& dir : target_dirs) {
     target_combo_->addItem(QDir::toNativeSeparators(dir), dir);
   }

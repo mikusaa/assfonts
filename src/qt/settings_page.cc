@@ -40,7 +40,7 @@ QWidget* Row(const QString& title, const QString& description,
   hlayout->setSpacing(16);
 
   auto* texts = new QVBoxLayout;
-  texts->setSpacing(0);
+  texts->setSpacing(2);
   texts->addWidget(ui::Label(title));
   if (!description.isEmpty()) {
     texts->addWidget(ui::Label(description, "caption"));
@@ -83,13 +83,17 @@ SettingsPage::SettingsPage(QSettings* settings, QWidget* parent)
   layout->setSpacing(16);
 
   auto* column = new QVBoxLayout;
+  column->setContentsMargins(0, 0, 0, 0);
   column->setSpacing(16);
 
-  column->addWidget(ui::Label(tr("Settings"), "h1"));
-  column->addWidget(ui::Label(tr("Changes are saved automatically."), "muted"));
+  auto* header = new QVBoxLayout;
+  header->setSpacing(2);
+  header->addWidget(ui::Label(tr("Settings"), "h1"));
+  header->addWidget(ui::Label(tr("Changes are saved automatically."), "muted"));
+  column->addLayout(header);
 
   // General.
-  language_combo_ = new QComboBox;
+  language_combo_ = new StyledComboBox;
   language_combo_->addItem(tr("Follow system"), "system");
   language_combo_->addItem("简体中文", "zh_CN");
   language_combo_->addItem("English", "en");
@@ -164,14 +168,7 @@ SettingsPage::SettingsPage(QSettings* settings, QWidget* parent)
                .arg(ASSFONTS_VERSION_PATCH),
            QString(), check_button)}));
 
-  // Keep the settings column readable on wide windows.
-  auto* center = new QHBoxLayout;
-  auto* column_widget = new QWidget;
-  column_widget->setLayout(column);
-  column_widget->setMaximumWidth(860);
-  center->addWidget(column_widget, 1);
-  center->addStretch(0);
-  layout->addLayout(center);
+  layout->addLayout(column);
   layout->addStretch();
 
   // Load values.

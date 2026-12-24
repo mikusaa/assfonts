@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
       Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 
   QApplication app(argc, argv);
-  app.setStyle(QStyleFactory::create("fusion"));
+  app.setStyle(theme::CreateStyle());
   SetAppFont(app);
 
   QSettings settings(QDir(MainWindow::AppDataDir()).filePath("settings.ini"),
