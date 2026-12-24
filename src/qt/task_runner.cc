@@ -19,6 +19,7 @@
 
 #include "task_runner.h"
 
+#include <algorithm>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -285,7 +286,7 @@ void TaskRunner::OnStartRun(const QStringList inputs,
                   db_bytes.constData(), brightness, is_subset_only,
                   is_embed_only, is_rename, true, is_non_ttf_quiet,
                   is_multi_thread
-                      ? std::max(1u, std::thread::hardware_concurrency())
+                      ? (std::max)(1u, std::thread::hardware_concurrency())
                       : 1,
                   log_callback, ASSFONTS_INFO);
       g_job = nullptr;

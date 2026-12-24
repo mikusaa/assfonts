@@ -186,7 +186,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
 
   fp.LoadDB(db.native() + fs::path::preferred_separator + _ST("fonts.json"));
 
-  ThreadPool pool(std::max(1u, num_thread));
+  ThreadPool pool(num_thread > 0 ? num_thread : 1u);
 
   std::vector<LogQueue> queues(num_paths);
   std::vector<std::mutex> mtxs(num_paths);

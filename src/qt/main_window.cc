@@ -640,9 +640,9 @@ void MainWindow::LoadSettings() {
     if (QScreen* screen = QGuiApplication::primaryScreen()) {
       const QRect avail = screen->availableGeometry();
       initial.setWidth(
-          std::max(minimumWidth(), std::min(initial.width(), avail.width() - 80)));
-      initial.setHeight(std::max(minimumHeight(),
-                                 std::min(initial.height(), avail.height() - 80)));
+          (std::max)(minimumWidth(), (std::min)(initial.width(), avail.width() - 80)));
+      initial.setHeight((std::max)(minimumHeight(),
+                                   (std::min)(initial.height(), avail.height() - 80)));
     }
     resize(initial);
   }

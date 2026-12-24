@@ -657,7 +657,7 @@ void LibraryPage::RunSearch() {
   if (has_results) {
     const int header_h = search_table_->horizontalHeader()->sizeHint().height();
     const int desired_h = header_h + fonts.size() * 34 + 4;
-    search_table_->setFixedHeight(std::min(320, desired_h));
+    search_table_->setFixedHeight((std::min)(320, desired_h));
   }
   search_count_label_->setText(
       fonts.size() >= kLimit
