@@ -24,6 +24,7 @@
 #include <QString>
 
 class QApplication;
+class QWidget;
 
 namespace theme {
 
@@ -54,7 +55,13 @@ struct Palette {
 
 void Apply(QApplication& app, Mode mode);
 
+// Syncs the native window title bar (Windows dark mode) with the current theme.
+void ApplyWindowTitleBar(QWidget* window);
+
 bool IsDark();
+
+// True if the OS color scheme is currently dark.
+bool SystemIsDark();
 
 const Palette& Current();
 

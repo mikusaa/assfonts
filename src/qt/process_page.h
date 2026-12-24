@@ -71,6 +71,11 @@ class ProcessPage : public QWidget {
   // Processes the given files (all files when the user presses Start).
   void Start(const QStringList& inputs);
 
+  bool ValidateOutputDir();
+  bool HasRunSucceeded() const { return num_run_succeeded_ > 0; }
+  bool HasFiles() const { return !files_.isEmpty(); }
+  QStringList FilterExisting(const QStringList& inputs) const;
+
  signals:
   void RequestCheck(QStringList inputs);
   void RequestStart(QStringList inputs, QStringList outputs,
@@ -141,17 +146,23 @@ class ProcessPage : public QWidget {
   QVector<GlyphIssue> glyph_issues_;
   bool is_busy_ = false;
   bool is_running_ = false;
+  bool has_completed_run_ = false;
   int num_finished_ = 0;
+  int num_run_succeeded_ = 0;
   int num_to_run_ = 0;
   QString last_output_dir_;
 
+  QPushButton* clear_button_;
   QLabel* file_count_label_;
   QTableWidget* table_;
   QLabel* drop_zone_;
 
   QFrame* missing_card_;
+  QLabel* missing_title_label_;
   QLabel* missing_count_label_;
+  QPushButton* copy_all_button_;
   QVBoxLayout* missing_list_layout_;
+  QFrame* missing_footer_;
   QPushButton* pack_button_;
   QPushButton* retry_button_;
 
@@ -187,6 +198,7 @@ class ProcessPage : public QWidget {
   void RebuildTable();
   void RebuildMissing();
   void RefreshSummary();
+  void UpdateOptionStates();
   void RemoveRow(int row);
   QVariantMap Options() const;
 

@@ -1,4 +1,4 @@
-﻿/*  This file is part of assfonts.
+/*  This file is part of assfonts.
  *
  *  assfonts is free software: you can redistribute it and/or
  *  modify it under the terms of the GNU General Public License
@@ -57,32 +57,42 @@ void FontSubsetter::SetSubfontDir(const AString& subfont_dir) {
 bool FontSubsetter::Run(const bool is_no_subset, const bool is_rename) {
   if (is_no_subset) {
     bool have_missing = false;
-    FontSubsetInfo subfont_info;
     for (const auto& font_set : font_sets_) {
+      FontPath font_path;
 #ifdef _WIN32
       AString fontname = U8ToWide(font_set.first.fontname);
 #else
       AString fontname(font_set.first.fontname);
 #endif
-      if (!FindFont(font_set, fp_.font_list_, subfont_info.font_path.path,
-                    subfont_info.font_path.index) &&
-          !FindFont(font_set, fp_.font_list_in_db_, subfont_info.font_path.path,
-                    subfont_info.font_path.index)) {
+      if (!FindFont(font_set, fp_.font_list_, font_path.path,
+                    font_path.index) &&
+          !FindFont(font_set, fp_.font_list_in_db_, font_path.path,
+                    font_path.index)) {
         logger_->Warn(_ST("Missing the font: \"{}\" ({},{})"), fontname,
                       font_set.first.bold, font_set.first.italic);
         have_missing = true;
-      } else {
-        logger_->Info(_ST("Found font: \"{}\" ({},{}) --> \"{}\"[{}]"),
-                      fontname, font_set.first.bold, font_set.first.italic,
-                      subfont_info.font_path.path,
-                      subfont_info.font_path.index);
-        CheckGlyph(subfont_info.font_path.path, subfont_info.font_path.index,
-                   font_set.second, fontname, font_set.first.bold,
-                   font_set.first.italic);
+        continue;
       }
-      subfont_info.fonts_desc.emplace_back(font_set.first);
-      subfont_info.subfont_path = subfont_info.font_path.path;
-      subfonts_info_.emplace_back(subfont_info);
+      logger_->Info(_ST("Found font: \"{}\" ({},{}) --> \"{}\"[{}]"), fontname,
+                    font_set.first.bold, font_set.first.italic, font_path.path,
+                    font_path.index);
+      if (!CheckGlyph(font_path.path, font_path.index, font_set.second,
+                      fontname, font_set.first.bold, font_set.first.italic)) {
+        return false;
+      }
+      auto it = std::find_if(subfonts_info_.begin(), subfonts_info_.end(),
+                             [&](const FontSubsetInfo& f) {
+                               return f.subfont_path == font_path.path;
+                             });
+      if (it == subfonts_info_.end()) {
+        FontSubsetInfo subfont_info;
+        subfont_info.fonts_desc.emplace_back(font_set.first);
+        subfont_info.font_path = font_path;
+        subfont_info.subfont_path = font_path.path;
+        subfonts_info_.emplace_back(std::move(subfont_info));
+      } else {
+        it->fonts_desc.emplace_back(font_set.first);
+      }
     }
     if (have_missing) {
       logger_->Error(_ST("Found missing fonts. Check warning info above."));
@@ -166,11 +176,20 @@ bool FontSubsetter::FindFont(
   unsigned int otf_score = UINT_MAX;
   AString otf_path;
   long otf_index = 0;
+  auto is_otf_ext = [](const AString& path) {
+    const AString ext = ToLower(fs::path(path).extension().native());
+    return ext == _ST(".otf") || ext == _ST(".otc");
+  };
+  auto is_ttf_ext = [](const AString& path) {
+    const AString ext = ToLower(fs::path(path).extension().native());
+    return ext == _ST(".ttf") || ext == _ST(".ttc");
+  };
+
   for (const auto& font : font_list) {
+    score = UINT_MAX;
     if (std::find(font.second.families.begin(), font.second.families.end(),
                   fontname) != font.second.families.end()) {
-      if (ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".otf") ||
-          ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".otc")) {
+      if (is_otf_ext(font.first)) {
         continue;
       }
       score = 0;
@@ -182,8 +201,7 @@ bool FontSubsetter::FindFont(
                (std::find(font.second.psnames.begin(),
                           font.second.psnames.end(),
                           fontname) != font.second.psnames.end())) {
-      if (ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".otf") ||
-          ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".otc")) {
+      if (is_otf_ext(font.first)) {
         continue;
       }
       score = 0;
@@ -193,14 +211,14 @@ bool FontSubsetter::FindFont(
       tmp_path = font.first;
       tmp_index = font.second.index;
     }
-    if (score == 0) {
+    if (min_score == 0) {
       found_path = tmp_path;
       found_index = tmp_index;
       is_found = true;
       return is_found;
     }
   }
-  ttf_score = score;
+  ttf_score = min_score;
   ttf_path = tmp_path;
   ttf_index = tmp_index;
   min_score = UINT_MAX;
@@ -208,10 +226,10 @@ bool FontSubsetter::FindFont(
   tmp_path.clear();
   tmp_index = 0;
   for (const auto& font : font_list) {
+    score = UINT_MAX;
     if (std::find(font.second.families.begin(), font.second.families.end(),
                   fontname) != font.second.families.end()) {
-      if (ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".ttf") ||
-          ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".ttc")) {
+      if (is_ttf_ext(font.first)) {
         continue;
       }
       score = 0;
@@ -223,8 +241,7 @@ bool FontSubsetter::FindFont(
                (std::find(font.second.psnames.begin(),
                           font.second.psnames.end(),
                           fontname) != font.second.psnames.end())) {
-      if (ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".ttf") ||
-          ToLower(font.first.substr(font.first.size() - 4, 4)) == _ST(".ttc")) {
+      if (is_ttf_ext(font.first)) {
         continue;
       }
       score = 0;
@@ -234,11 +251,11 @@ bool FontSubsetter::FindFont(
       tmp_path = font.first;
       tmp_index = font.second.index;
     }
-    if (score == 0) {
+    if (min_score == 0) {
       break;
     }
   }
-  otf_score = score;
+  otf_score = min_score;
   otf_path = tmp_path;
   otf_index = tmp_index;
   if (ttf_score < UINT_MAX || otf_score < UINT_MAX) {
@@ -345,18 +362,38 @@ bool FontSubsetter::CreateSubfont(FontSubsetInfo& subset_font,
   }
 
   std::ifstream is(subset_font.font_path.path, std::ios::binary);
-  const auto font_size = fs::file_size(subset_font.font_path.path);
+  if (!is.is_open()) {
+    logger_->Error(_ST("\"{}\" is inaccessible."), subset_font.font_path.path);
+    return false;
+  }
+  std::error_code size_ec;
+  const auto font_size = fs::file_size(subset_font.font_path.path, size_ec);
+  if (size_ec || font_size == 0) {
+    return false;
+  }
   std::string font_data(font_size, '\0');
   is.read(&font_data[0], font_size);
+  if (!is) {
+    return false;
+  }
   HbBlob hb_blob(hb_blob_create_or_fail(&font_data[0],
                                         static_cast<unsigned int>(font_size),
                                         HB_MEMORY_MODE_READONLY, NULL, NULL));
+  if (hb_blob.get() == nullptr) {
+    return false;
+  }
   HbFace hb_face(hb_face_create(hb_blob.get(), subset_font.font_path.index));
+  if (hb_face.get() == nullptr) {
+    return false;
+  }
   HbSet codepoint_set(hb_set_create());
   for (const auto& codepoint : subset_font.codepoints) {
     hb_set_add(codepoint_set.get(), codepoint);
   }
   HbSubsetInput input(hb_subset_input_create_or_fail());
+  if (input.get() == nullptr) {
+    return false;
+  }
   hb_set_t* input_codepoints =
       hb_subset_input_set(input.get(), HB_SUBSET_SETS_UNICODE);
   hb_set_union(input_codepoints, codepoint_set.get());
@@ -431,17 +468,26 @@ bool FontSubsetter::GetMissingCodepoints(
     const AString& font_path, const long& font_index,
     const std::unordered_set<char32_t>& codepoint_set,
     std::vector<uint32_t>& missing_codepoints) {
-  FT_Face ft_face;
+  FT_Face ft_face = nullptr;
   std::ifstream is(font_path, std::ios::binary);
   if (!is.is_open()) {
     logger_->Error(_ST("\"{}\" is inaccessible."), font_path);
     return false;
   }
-  const auto font_size = fs::file_size(font_path);
+  std::error_code size_ec;
+  const auto font_size = fs::file_size(font_path, size_ec);
+  if (size_ec || font_size == 0) {
+    logger_->Error(_ST("\"{}\" cannot be opened."), font_path);
+    return false;
+  }
   std::string font_data(font_size, '\0');
   is.read(&font_data[0], font_size);
-  FT_New_Memory_Face(ft_library_, reinterpret_cast<FT_Byte*>(&font_data[0]),
-                     static_cast<FT_Long>(font_size), font_index, &ft_face);
+  if (FT_New_Memory_Face(ft_library_, reinterpret_cast<FT_Byte*>(&font_data[0]),
+                         static_cast<FT_Long>(font_size), font_index,
+                         &ft_face)) {
+    logger_->Error(_ST("\"{}\" cannot be opened."), font_path);
+    return false;
+  }
   for (const auto& codepoint : codepoint_set) {
     if (!codepoint) {
       continue;

@@ -47,6 +47,8 @@ LogPanel::LogPanel(QWidget* parent) : QFrame(parent) {
   hlayout->addWidget(ui::Label(tr("Log"), "h2"));
 
   summary_label_ = ui::Label(QString(), "caption");
+  summary_label_->setWordWrap(false);
+  summary_label_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
   hlayout->addWidget(summary_label_);
 
   tools_ = new QWidget;
@@ -137,8 +139,10 @@ void LogPanel::Append(const QString& msg, ASSFONTS_LOG_LEVEL level) {
 
   if (level == ASSFONTS_WARN) {
     ++num_warn_;
+    ++run_warn_;
   } else if (level == ASSFONTS_ERROR) {
     ++num_error_;
+    ++run_error_;
   }
 
   if (Visible(item)) {
@@ -151,6 +155,8 @@ void LogPanel::BeginRun(const QString& title) {
   if (auto_clear_checkbox_->isChecked()) {
     Clear();
   }
+  run_warn_ = 0;
+  run_error_ = 0;
 
   Item item{ASSFONTS_TEXT,
             QString("── %1 · %2 ──")
@@ -163,6 +169,8 @@ void LogPanel::Clear() {
   items_.clear();
   num_warn_ = 0;
   num_error_ = 0;
+  run_warn_ = 0;
+  run_error_ = 0;
   text_->clear();
   UpdateCounts();
 }
@@ -173,7 +181,9 @@ void LogPanel::SetExpanded(bool is_expanded) {
   tools_->setVisible(is_expanded);
   collapse_button_->setProperty("iconName",
                                 is_expanded ? "chevron-down" : "chevron-up");
-  collapse_button_->setToolTip(is_expanded ? tr("Collapse") : tr("Expand"));
+  const QString action_text = is_expanded ? tr("Collapse") : tr("Expand");
+  collapse_button_->setToolTip(action_text);
+  collapse_button_->setAccessibleName(action_text);
   ui::RefreshIcon(collapse_button_);
   UpdateCounts();
 }

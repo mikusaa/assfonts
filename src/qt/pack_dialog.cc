@@ -28,6 +28,7 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
+#include "theme.h"
 #include "widgets.h"
 
 PackImportDialog::PackImportDialog(const QString& pack_dir,
@@ -157,6 +158,7 @@ PackImportDialog::PackImportDialog(const QString& pack_dir,
   import_button_->setDefault(true);
   RefreshButton();
   ui::RefreshIcons(this);
+  theme::ApplyWindowTitleBar(this);
 }
 
 QStringList PackImportDialog::Sources() const {

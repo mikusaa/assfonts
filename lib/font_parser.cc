@@ -22,9 +22,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <exception>
 #include <fstream>
 #include <future>
+#include <iomanip>
 #include <regex>
 #include <sstream>
 #include <thread>
@@ -145,9 +147,22 @@ void FontParser::LoadFonts(std::vector<AString> fonts_dirs, bool with_default) {
 
   // Overlapping folders (e.g. a parent and its subfolder) must not add the
   // same font file twice.
+#ifdef _WIN32
+  std::sort(fonts_path_.begin(), fonts_path_.end(),
+            [](const AString& a, const AString& b) {
+              return ToLower(a) < ToLower(b);
+            });
+  fonts_path_.erase(
+      std::unique(fonts_path_.begin(), fonts_path_.end(),
+                  [](const AString& a, const AString& b) {
+                    return ToLower(a) == ToLower(b);
+                  }),
+      fonts_path_.end());
+#else
   std::sort(fonts_path_.begin(), fonts_path_.end());
   fonts_path_.erase(std::unique(fonts_path_.begin(), fonts_path_.end()),
                     fonts_path_.end());
+#endif
 
   font_list_.reserve(fonts_path_.size());
 
@@ -338,21 +353,29 @@ std::unordered_multimap<AString, FontParser::FontInfo> FontParser::GetFontInfo(
   std::unordered_multimap<AString, FontInfo> font_list;
 
   FTLibrary ft_library;
-  FT_Init_FreeType(&ft_library.get());
-
-  FT_StreamRec ft_stream = {};
-  FT_Open_Args open_args = {};
-  NewOpenArgs(font_path, ft_stream, open_args);
-
-  FTFace ft_face;
-  if (!OpenFontFace(ft_library.get(), open_args, ft_face.get(), font_path)) {
+  if (FT_Init_FreeType(&ft_library.get())) {
     return font_list;
   }
 
-  const long n_face = ft_face.get()->num_faces;
+  FTFontSource source;
+  if (source.Open(font_path) != FT_Err_Ok) {
+    logger_->Warn(_ST("\"{}\" cannot be opened."), font_path);
+    return font_list;
+  }
+
+  long n_face = 0;
+  {
+    FTFace probe_face;
+    if (!OpenFontFace(ft_library.get(), source.args(), probe_face.get(),
+                      font_path)) {
+      return font_list;
+    }
+    n_face = probe_face.get()->num_faces;
+  }
+
   for (long face_idx = 0; face_idx < n_face; ++face_idx) {
-    GetFontInfoFromFace(ft_library.get(), ft_face.get(), open_args, face_idx,
-                        font_list, font_path, last_write_time);
+    GetFontInfoFromFace(ft_library.get(), source.args(), face_idx, font_list,
+                        font_path, last_write_time);
   }
 
   if (font_list.empty()) {
@@ -387,8 +410,8 @@ bool FontParser::OpenFontFace(FT_Library& ft_library,
 }
 
 void FontParser::GetFontInfoFromFace(
-    FT_Library& ft_library, FT_Face& ft_face, const FT_Open_Args& open_args,
-    const long face_idx, std::unordered_multimap<AString, FontInfo>& font_list,
+    FT_Library& ft_library, const FT_Open_Args& open_args, const long face_idx,
+    std::unordered_multimap<AString, FontInfo>& font_list,
     const AString& font_path, const std::string& last_write_time) {
   std::pair<AString, FontInfo> font_info;
   std::vector<std::string> families;
@@ -396,15 +419,27 @@ void FontParser::GetFontInfoFromFace(
   std::vector<std::string> psnames;
   std::string version;
 
-  if (FT_Open_Face(ft_library, &open_args, face_idx, &ft_face)) {
+  FTFace face;
+  if (FT_Open_Face(ft_library, &open_args, face_idx, &face.get())) {
     return;
   }
+  FT_Face ft_face = face.get();
 
   if (FT_Has_PS_Glyph_Names(ft_face)) {
-    PS_FontInfo afont_info = nullptr;
-    if (!FT_Get_PS_Font_Info(ft_face, afont_info)) {
-      families.emplace_back(std::string(afont_info->family_name));
-      fullnames.emplace_back(std::string(afont_info->full_name));
+    PS_FontInfoRec afont_info = {};
+    if (!FT_Get_PS_Font_Info(ft_face, &afont_info)) {
+      if (afont_info.family_name != nullptr) {
+        std::string family = ToLower(std::string(afont_info.family_name));
+        if (!family.empty() && family != "undefined") {
+          families.emplace_back(std::move(family));
+        }
+      }
+      if (afont_info.full_name != nullptr) {
+        std::string fullname = ToLower(std::string(afont_info.full_name));
+        if (!fullname.empty() && fullname != "undefined") {
+          fullnames.emplace_back(std::move(fullname));
+        }
+      }
     }
   }
 
@@ -494,11 +529,7 @@ void FontParser::ParseFontName(const FT_Face& ft_face,
   switch (name.encoding_id) {
     case TT_MS_ID_PRC: {
       std::string wbufn = wbuf;
-      for (auto it = wbufn.begin(); it != wbufn.end(); ++it) {
-        if (*it == '\0') {
-          it = wbufn.erase(it);
-        }
-      }
+      wbufn.erase(std::remove(wbufn.begin(), wbufn.end(), '\0'), wbufn.end());
       if (!IconvConvert(wbufn, buf, "GB2312", "UTF-8")) {
         if (!IconvConvert(wbuf, buf, "UTF-16BE", "UTF-8")) {
           return;
@@ -509,11 +540,7 @@ void FontParser::ParseFontName(const FT_Face& ft_face,
 
     case TT_MS_ID_BIG_5: {
       std::string wbufn = wbuf;
-      for (auto it = wbufn.begin(); it != wbufn.end(); ++it) {
-        if (*it == '\0') {
-          it = wbufn.erase(it);
-        }
-      }
+      wbufn.erase(std::remove(wbufn.begin(), wbufn.end(), '\0'), wbufn.end());
       if (!IconvConvert(wbufn, buf, "BIG-5", "UTF-8")) {
         if (!IconvConvert(wbuf, buf, "UTF-16BE", "UTF-8")) {
           return;
@@ -532,6 +559,8 @@ void FontParser::ParseFontName(const FT_Face& ft_face,
   size_t last_none_zero = buf.find_last_not_of('\0');
   if (last_none_zero != std::string::npos) {
     buf.erase(last_none_zero + 1);
+  } else {
+    return;
   }
 
   if (name.name_id == TT_NAME_ID_VERSION_STRING) {
@@ -799,13 +828,13 @@ std::string FontParser::GetLastWriteTime(const AString& font_path) {
 
   std::stringstream ss;
 
-  auto gmt_time = std::gmtime(&buffer->st_mtime);
-  if (gmt_time == nullptr) {
+  struct tm gmt_time = {};
+  if (gmtime_r(&buffer->st_mtime, &gmt_time) == nullptr) {
     return std::string();
   }
 
   try {
-    ss << std::put_time(gmt_time, "UTC %Y-%m-%d %H:%M:%S");
+    ss << std::put_time(&gmt_time, "UTC %Y-%m-%d %H:%M:%S");
   } catch (const std::exception&) {
     return std::string();
   }

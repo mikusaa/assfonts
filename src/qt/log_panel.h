@@ -51,6 +51,8 @@ class LogPanel : public QFrame {
   bool IsAutoClear() const;
 
   int NumProblems() const { return num_warn_ + num_error_; }
+  int RunWarnings() const { return run_warn_; }
+  int RunErrors() const { return run_error_; }
 
   void RefreshTheme();
 
@@ -66,6 +68,8 @@ class LogPanel : public QFrame {
   QVector<Item> items_;
   int num_warn_ = 0;
   int num_error_ = 0;
+  int run_warn_ = 0;
+  int run_error_ = 0;
   bool is_expanded_ = true;
 
   QLabel* summary_label_;

@@ -19,6 +19,7 @@
 
 #include "assfonts.h"
 
+#include <algorithm>
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -63,6 +64,7 @@ void ShowLog(std::shared_ptr<ass::Logger> logger, const LogType& log) {
       break;
     case ASSFONTS_TEXT:
       logger->Text(log.msg);
+      break;
     case ASSFONTS_NONE:
       break;
     default:
@@ -184,7 +186,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
 
   fp.LoadDB(db.native() + fs::path::preferred_separator + _ST("fonts.json"));
 
-  ThreadPool pool(num_thread);
+  ThreadPool pool(std::max(1u, num_thread));
 
   std::vector<LogQueue> queues(num_paths);
   std::vector<std::mutex> mtxs(num_paths);
@@ -306,7 +308,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
       afe.set_output_dir_path(output.native());
       afe.set_non_ttf_quiet(is_non_ttf_quiet);
 
-      if (!afe.Run(true, false, is_rename)) {
+      if (!afe.Run(is_subset_only, false, is_rename)) {
         return;
       }
     }
@@ -341,7 +343,7 @@ char* CheckSubtitles(const ass::FontParser& fp, const char** input_paths,
 
     ass::AssParser ap(t_logger);
 
-    if (!ap.ReadFile(fs::path(input_paths[idx]).native())) {
+    if (!ap.ReadFile(fs::path(input_paths[idx]).native(), false)) {
       result["ok"] = false;
       result["error"] = last_error;
       result["fonts"] = nlohmann::json::array();

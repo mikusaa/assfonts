@@ -37,15 +37,18 @@ class CheckWindow : public QDialog {
     setWindowIcon(QIcon(":/icon.png"));
 
     InitLayout();
-
-    setFixedSize(sizeHint());
+    setMinimumWidth(380);
+    adjustSize();
 
     InitConcurrents();
   }
 
+  void RefreshTheme();
+
  private:
   QLabel* latest_version_label_num_;
   QLabel* link_;
+  QString download_url_;
 
   QFutureWatcher<QString>* watcher_version_;
   QFutureWatcher<QString>* watcher_link_;
@@ -53,9 +56,10 @@ class CheckWindow : public QDialog {
   void InitLayout();
 
   void AddLabels(QGridLayout* layout);
+  void UpdateLinkText();
 
   void InitConcurrents();
 
-  QString GetLatestVersion();
-  QString GetDownloadLink();
+  static QString GetLatestVersion();
+  static QString GetDownloadLink();
 };

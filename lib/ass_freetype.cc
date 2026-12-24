@@ -28,17 +28,25 @@ namespace ass {
 #ifdef _WIN32
 
 void* ft_alloc(FT_Memory memory, long size) {
-  return HeapAlloc(memory->user, 0, size);
+  HANDLE heap = (memory != nullptr && memory->user != nullptr)
+                    ? static_cast<HANDLE>(memory->user)
+                    : GetProcessHeap();
+  return HeapAlloc(heap, 0, size);
 }
 
 void ft_free(FT_Memory memory, void* block) {
-  if (memory != nullptr) {
-    HeapFree(memory->user, 0, block);
+  if (block != nullptr) {
+    HANDLE heap = (memory != nullptr && memory->user != nullptr)
+                      ? static_cast<HANDLE>(memory->user)
+                      : GetProcessHeap();
+    HeapFree(heap, 0, block);
   }
 }
 
 void ft_close_stream_by_munmap(FT_Stream stream) {
-  UnmapViewOfFile(static_cast<LPCVOID>(stream->descriptor.pointer));
+  if (stream->descriptor.pointer != NULL) {
+    UnmapViewOfFile(static_cast<LPCVOID>(stream->descriptor.pointer));
+  }
   stream->descriptor.pointer = NULL;
   stream->size = 0;
   stream->base = NULL;
@@ -52,6 +60,38 @@ void ft_close_stream_by_free(FT_Stream stream) {
 }
 
 #endif
+
+FTFontSource::~FTFontSource() {
+#ifdef _WIN32
+  if (stream_.close != nullptr) {
+    stream_.close(&stream_);
+    stream_.close = nullptr;
+  }
+#endif
+}
+
+FT_Error FTFontSource::Open(const AString& filepathname) {
+#ifdef _WIN32
+  if (stream_.close != nullptr) {
+    stream_.close(&stream_);
+    stream_.close = nullptr;
+  }
+  FT_Error err = NewOpenArgs(filepathname, stream_, args_);
+  if (err != FT_Err_Ok) {
+    return err;
+  }
+  // Use FT_OPEN_MEMORY so FreeType never invokes stream_.close on individual
+  // FT_Done_Face calls; ~FTFontSource owns the mapped view / heap buffer.
+  args_.flags = FT_OPEN_MEMORY;
+  args_.memory_base = stream_.base;
+  args_.memory_size = static_cast<FT_Long>(stream_.size);
+  args_.stream = NULL;
+  return FT_Err_Ok;
+#else
+  path_ = filepathname;
+  return NewOpenArgs(path_, stream_, args_);
+#endif
+}
 
 FT_Error NewOpenArgs(const AString& filepathname, FT_StreamRec& stream,
                      FT_Open_Args& args) {

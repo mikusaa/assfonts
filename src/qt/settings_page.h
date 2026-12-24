@@ -34,11 +34,12 @@ class SettingsPage : public QWidget {
   SettingsPage(QSettings* settings, QWidget* parent = nullptr);
 
   void SetAutoClearLog(bool is_auto_clear);
+  void RevertLanguage();
 
   void RefreshTheme();
 
  signals:
-  void LanguageChanged();
+  void LanguageChangeRequested(QString language);
   void ThemeChanged();
   void DatabaseDirChanged();
   void AutoClearLogChanged(bool is_auto_clear);

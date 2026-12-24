@@ -35,7 +35,7 @@ void AssParser::set_output_dir_path(const AString& output_dir_path) {
   output_dir_path_ = output_dir_path;
 }
 
-bool AssParser::ReadFile(const AString& ass_file_path) {
+bool AssParser::ReadFile(const AString& ass_file_path, bool clean_fonts) {
   fs::path ass_path(ass_file_path);
   std::ifstream ass_file(ass_file_path, std::ios::binary);
   std::string buf_u8;
@@ -83,14 +83,14 @@ bool AssParser::ReadFile(const AString& ass_file_path) {
     return false;
   }
 
-  if (!CleanFonts()) {
+  if (clean_fonts && !CleanFonts()) {
     return false;
   }
 
   return true;
 }
 
-void AssParser::SkipFontsLines(std::istringstream& is, unsigned int line_num) {
+void AssParser::SkipFontsLines(std::istringstream& is, unsigned int& line_num) {
   std::string line;
 
   while (SafeGetLine(is, line)) {
@@ -157,7 +157,8 @@ bool AssParser::Recolorize(const AString& ass_file_path,
 
   std::ofstream os(output_file_path.native());
   if (!os.is_open()) {
-    logger_->Error(_ST("Failed to write the file: {}"), ass_path.native());
+    logger_->Error(_ST("Failed to write the file: {}"),
+                   output_file_path.native());
     return false;
   }
   os << std::string(out_text.get(), out_size);
@@ -176,6 +177,7 @@ void AssParser::Clear() {
   dialogues_.clear();
   font_sets_.clear();
   stylename_fontdesc_.clear();
+  rename_infos_.clear();
 }
 
 bool AssParser::GetUTF8(const std::ifstream& is, std::string& res) {
@@ -377,7 +379,7 @@ void AssParser::set_stylename_fontdesc() {
     stylename_fontdesc_[std::string(style.style[1])] = empty_font_desc;
     nonstd::string_view fontname = style.style[2];
 
-    if (fontname[0] == '@') {
+    if (!fontname.empty() && fontname[0] == '@') {
       fontname = fontname.substr(1);
     }
 
@@ -388,12 +390,14 @@ void AssParser::set_stylename_fontdesc() {
     stylename_fontdesc_[std::string(style.style[1])].italic =
         CalculateItalic(StringToInt(std::string(style.style[9])));
 
-    RenameInfo rename_info = {
-        style.line_num,
-        static_cast<size_t>(&(*fontname.begin()) - style.line_beg),
-        static_cast<size_t>(&(*fontname.end()) - style.line_beg),
-        std::string(fontname), ""};
-    rename_infos_.emplace_back(rename_info);
+    if (!fontname.empty()) {
+      RenameInfo rename_info = {
+          style.line_num,
+          static_cast<size_t>(&(*fontname.begin()) - style.line_beg),
+          static_cast<size_t>(&(*fontname.end()) - style.line_beg),
+          std::string(fontname), ""};
+      rename_infos_.emplace_back(rename_info);
+    }
   }
 }
 
@@ -487,7 +491,7 @@ void AssParser::GetCharacter(Iterator& wch, const Iterator end,
     auto pos = U8Find(override, U"}", 0);
 
     if (pos == Iterator::NPOS) {
-      if (!font_desc_style.fontname.empty()) {
+      if (!font_desc.fontname.empty()) {
         font_sets_[font_desc].insert(*wch);
       }
       ++wch;
@@ -505,7 +509,7 @@ void AssParser::GetCharacter(Iterator& wch, const Iterator end,
   }
 
   if (wch != end) {
-    if (!font_desc_style.fontname.empty()) {
+    if (!font_desc.fontname.empty()) {
       font_sets_[font_desc].insert(*wch);
     }
     ++wch;

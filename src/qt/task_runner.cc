@@ -284,7 +284,9 @@ void TaskRunner::OnStartRun(const QStringList inputs,
                   it.key().toUtf8().constData(), no_fonts, 0,
                   db_bytes.constData(), brightness, is_subset_only,
                   is_embed_only, is_rename, true, is_non_ttf_quiet,
-                  is_multi_thread ? std::thread::hardware_concurrency() : 1,
+                  is_multi_thread
+                      ? std::max(1u, std::thread::hardware_concurrency())
+                      : 1,
                   log_callback, ASSFONTS_INFO);
       g_job = nullptr;
       log_callback("", ASSFONTS_TEXT);

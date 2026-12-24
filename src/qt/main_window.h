@@ -58,6 +58,7 @@ class MainWindow : public QMainWindow {
  protected:
   void closeEvent(QCloseEvent* event) override;
   void changeEvent(QEvent* event) override;
+  void showEvent(QShowEvent* event) override;
 
  private:
   QSettings* settings_;
@@ -80,8 +81,10 @@ class MainWindow : public QMainWindow {
   LogPanel* log_panel_;
   CheckWindow* check_window_ = nullptr;
 
-  bool is_retry_pending_ = false;
+  QStringList retry_inputs_;
+  bool skip_next_auto_update_ = false;
   bool is_startup_scan_ = true;
+  int pending_tasks_ = 0;
 
   QWidget* InitSidebar();
   void InitConnects();

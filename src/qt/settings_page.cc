@@ -195,8 +195,7 @@ SettingsPage::SettingsPage(QSettings* settings, QWidget* parent)
 
   // Save on change.
   connect(language_combo_, &QComboBox::currentIndexChanged, this, [this]() {
-    settings_->setValue("General/Language", language_combo_->currentData());
-    emit LanguageChanged();
+    emit LanguageChangeRequested(language_combo_->currentData().toString());
   });
   connect(theme_segment_, &SegmentedControl::CurrentChanged, this,
           [this](int index) {
@@ -264,6 +263,13 @@ SettingsPage::SettingsPage(QSettings* settings, QWidget* parent)
 void SettingsPage::SetAutoClearLog(bool is_auto_clear) {
   QSignalBlocker blocker(auto_clear_switch_);
   auto_clear_switch_->setChecked(is_auto_clear);
+}
+
+void SettingsPage::RevertLanguage() {
+  QSignalBlocker blocker(language_combo_);
+  const int lang_index = language_combo_->findData(
+      settings_->value("General/Language", "system").toString());
+  language_combo_->setCurrentIndex(lang_index < 0 ? 0 : lang_index);
 }
 
 void SettingsPage::RefreshTheme() {

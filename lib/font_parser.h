@@ -107,7 +107,7 @@ class FontParser {
   bool OpenFontFace(FT_Library& ft_library, const FT_Open_Args& open_args,
                     FT_Face& ft_face, const AString& font_path);
   void GetFontInfoFromFace(
-      FT_Library& ft_library, FT_Face& ft_face, const FT_Open_Args& open_args,
+      FT_Library& ft_library, const FT_Open_Args& open_args,
       const long face_idx,
       std::unordered_multimap<AString, FontInfo>& font_list,
       const AString& font_path, const std::string& last_write_time);

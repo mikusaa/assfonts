@@ -19,12 +19,17 @@
 
 #include "main_window.h"
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
+#include <QGuiApplication>
 #include <QMessageBox>
 #include <QMetaType>
+#include <QScreen>
+#include <QShowEvent>
 #include <QStyleHints>
 #include <QUrl>
 #include <ghc/filesystem.hpp>
@@ -84,6 +89,7 @@ MainWindow::MainWindow(QSettings* settings, QWidget* parent)
 
   setWindowTitle("assfonts");
   setWindowIcon(QIcon(":/icon.png"));
+  setMinimumSize(860, 560);
 
   MigrateOldSettings();
   if (settings_->value("Library/Database").toString().isEmpty()) {
@@ -204,11 +210,13 @@ QWidget* MainWindow::InitSidebar() {
   sidebar_footer_ = new QWidget;
   auto* footer = new QHBoxLayout(sidebar_footer_);
   footer->setContentsMargins(10, 0, 10, 4);
-  footer->addWidget(ui::Label(QString("v%1.%2.%3")
-                                  .arg(ASSFONTS_VERSION_MAJOR)
-                                  .arg(ASSFONTS_VERSION_MINOR)
-                                  .arg(ASSFONTS_VERSION_PATCH),
-                              "caption"));
+  auto* version_label = ui::Label(QString("v%1.%2.%3")
+                                      .arg(ASSFONTS_VERSION_MAJOR)
+                                      .arg(ASSFONTS_VERSION_MINOR)
+                                      .arg(ASSFONTS_VERSION_PATCH),
+                                  "caption");
+  version_label->setWordWrap(false);
+  footer->addWidget(version_label);
   footer->addStretch();
   auto* update_button = ui::Button(tr("Check for updates"), "link");
   footer->addWidget(update_button);
@@ -305,17 +313,30 @@ void MainWindow::InitConnects() {
 
   connect(worker_, &TaskRunner::OnSendBusy, this,
           [this](bool is_busy, QString what) {
-            process_page_->SetBusy(is_busy);
-            library_page_->SetBusy(is_busy);
-            setWindowTitle(is_busy ? QString("assfonts · %1").arg(what)
-                                   : QString("assfonts"));
+            if (!is_busy && pending_tasks_ > 0) {
+              --pending_tasks_;
+            }
+            const bool still_busy =
+                is_busy || pending_tasks_ > 0 || !retry_inputs_.isEmpty();
+            process_page_->SetBusy(still_busy);
+            library_page_->SetBusy(still_busy);
+            if (is_busy) {
+              setWindowTitle(QString("assfonts · %1").arg(what));
+            } else if (!still_busy) {
+              setWindowTitle("assfonts");
+            }
           });
 
   connect(worker_, &TaskRunner::OnSendBuildDone, this, [this]() {
     ReloadDatabase();
-    if (is_retry_pending_) {
-      // The retry already queued its own check.
-      is_retry_pending_ = false;
+    if (!retry_inputs_.isEmpty()) {
+      const QStringList to_check = process_page_->FilterExisting(retry_inputs_);
+      if (to_check.isEmpty()) {
+        retry_inputs_.clear();
+      } else {
+        ++pending_tasks_;
+        emit OnSendCheck(to_check, DbPath());
+      }
     } else {
       process_page_->CheckAll();
     }
@@ -324,6 +345,20 @@ void MainWindow::InitConnects() {
   connect(worker_, &TaskRunner::OnSendCheckDone, this,
           [this](QStringList inputs, QString json) {
             process_page_->OnCheckDone(inputs, json);
+            if (!retry_inputs_.isEmpty()) {
+              const QStringList to_retry =
+                  process_page_->FilterExisting(retry_inputs_);
+              retry_inputs_.clear();
+              if (!to_retry.isEmpty()) {
+                skip_next_auto_update_ = true;
+                process_page_->SetBusy(false);
+                library_page_->SetBusy(false);
+                process_page_->Start(to_retry);
+                skip_next_auto_update_ = false;
+                process_page_->SetBusy(true);
+                library_page_->SetBusy(true);
+              }
+            }
           });
 
   connect(worker_, &TaskRunner::OnSendPackScanDone, this,
@@ -342,12 +377,13 @@ void MainWindow::InitConnects() {
             process_page_->OnRunDone(is_stopped);
             ReloadDatabase();
 
-            if (log_panel_->NumProblems() > 0 &&
+            if ((log_panel_->RunWarnings() + log_panel_->RunErrors()) > 0 &&
                 settings_->value("Log/AutoExpand", true).toBool()) {
               log_panel_->SetExpanded(true);
             }
 
-            if (!is_stopped && log_panel_->NumProblems() == 0 &&
+            if (!is_stopped && process_page_->HasRunSucceeded() &&
+                log_panel_->RunErrors() == 0 &&
                 settings_->value("Run/OpenOutput", false).toBool()) {
               QDesktopServices::openUrl(QUrl::fromLocalFile(
                   settings_->value("Process/LastOutputDir").toString()));
@@ -356,7 +392,13 @@ void MainWindow::InitConnects() {
 
   // Processing page.
   connect(process_page_, &ProcessPage::RequestCheck, this,
-          [this](QStringList inputs) { emit OnSendCheck(inputs, DbPath()); });
+          [this](QStringList inputs) {
+            if (inputs.isEmpty()) {
+              return;
+            }
+            ++pending_tasks_;
+            emit OnSendCheck(inputs, DbPath());
+          });
 
   connect(process_page_, &ProcessPage::RequestStart, this,
           [this](QStringList inputs, QStringList outputs, QVariantMap options) {
@@ -369,10 +411,11 @@ void MainWindow::InitConnects() {
             options["non_ttf_quiet"] =
                 !settings_->value("Run/WarnNonTtf", true).toBool();
             options["update_db"] =
-                process_page_->IsAutoUpdate() && !is_retry_pending_;
+                process_page_->IsAutoUpdate() && !skip_next_auto_update_;
             options["fonts_dirs"] = library_page_->FontDirs();
             settings_->setValue("Process/LastOutputDir", outputs.value(0));
 
+            ++pending_tasks_;
             emit OnSendStart(inputs, outputs, options);
           });
 
@@ -381,14 +424,16 @@ void MainWindow::InitConnects() {
 
   connect(process_page_, &ProcessPage::RequestUpdateAndRetry, this,
           [this](QStringList inputs) {
-            is_retry_pending_ = true;
+            retry_inputs_ = inputs;
             UpdateLibrary(false);
-            emit OnSendCheck(inputs, DbPath());
-            process_page_->Start(inputs);
           });
 
   connect(process_page_, &ProcessPage::RequestPackScan, this,
           [this](QStringList inputs, QString pack_dir) {
+            if (inputs.isEmpty()) {
+              return;
+            }
+            ++pending_tasks_;
             emit OnSendPackScan(inputs, pack_dir);
           });
 
@@ -396,6 +441,7 @@ void MainWindow::InitConnects() {
           [this](QStringList sources, QString target_dir) {
             log_panel_->BeginRun(
                 tr("Importing %n font file(s)", "", sources.size()));
+            ++pending_tasks_;
             emit OnSendImport(sources, target_dir, DbPath());
           });
 
@@ -440,12 +486,16 @@ void MainWindow::InitConnects() {
           });
 
   // Settings page.
-  connect(settings_page_, &SettingsPage::LanguageChanged, this, [this]() {
-    if (ConfirmIdle()) {
-      SaveSettings();
-      emit RestartRequested();
-    }
-  });
+  connect(settings_page_, &SettingsPage::LanguageChangeRequested, this,
+          [this](QString language) {
+            if (ConfirmIdle()) {
+              settings_->setValue("General/Language", language);
+              SaveSettings();
+              emit RestartRequested();
+            } else {
+              settings_page_->RevertLanguage();
+            }
+          });
 
   connect(settings_page_, &SettingsPage::ThemeChanged, this,
           &MainWindow::ApplyTheme);
@@ -460,8 +510,12 @@ void MainWindow::InitConnects() {
           });
 #endif
 
-  connect(settings_page_, &SettingsPage::DatabaseDirChanged, this,
-          [this]() { ReloadDatabase(); });
+  connect(settings_page_, &SettingsPage::DatabaseDirChanged, this, [this]() {
+    ReloadDatabase();
+    if (process_page_->HasFiles() && !worker_->IsRunning()) {
+      process_page_->CheckAll();
+    }
+  });
 
   connect(settings_page_, &SettingsPage::AutoClearLogChanged, log_panel_,
           &LogPanel::SetAutoClear);
@@ -507,16 +561,21 @@ void MainWindow::ShowPage(int index) {
 void MainWindow::ApplyTheme() {
   theme::Apply(*qApp, static_cast<theme::Mode>(
                           settings_->value("General/Theme", 0).toInt()));
+  theme::ApplyWindowTitleBar(this);
   ui::RefreshIcons(this);
   process_page_->RefreshTheme();
   library_page_->RefreshTheme();
   settings_page_->RefreshTheme();
   log_panel_->RefreshTheme();
+  if (check_window_ != nullptr) {
+    check_window_->RefreshTheme();
+  }
 }
 
 void MainWindow::UpdateLibrary(bool is_rebuild) {
   log_panel_->BeginRun(is_rebuild ? tr("Rebuilding font library")
                                   : tr("Updating font library"));
+  ++pending_tasks_;
   emit OnSendBuild(library_page_->FontDirs(), DbPath(), is_rebuild);
 }
 
@@ -529,11 +588,12 @@ void MainWindow::ShowCheckWindow() {
   }
 
   check_window_->show();
+  theme::ApplyWindowTitleBar(check_window_);
   check_window_->activateWindow();
 }
 
 bool MainWindow::ConfirmIdle() {
-  if (!worker_->IsRunning()) {
+  if (!worker_->IsRunning() && pending_tasks_ == 0 && retry_inputs_.isEmpty()) {
     return true;
   }
   QMessageBox box(QMessageBox::Warning, tr("Still working"),
@@ -554,16 +614,18 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   event->accept();
 }
 
+void MainWindow::showEvent(QShowEvent* event) {
+  QMainWindow::showEvent(event);
+  theme::ApplyWindowTitleBar(this);
+}
+
 void MainWindow::changeEvent(QEvent* event) {
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
   // Newer Qt reports this through QStyleHints::colorSchemeChanged instead.
   if (event->type() == QEvent::ThemeChange &&
-      settings_->value("General/Theme", 0).toInt() == 0) {
-    const bool was_dark = theme::IsDark();
-    theme::Apply(*qApp, theme::Mode::kSystem);
-    if (was_dark != theme::IsDark()) {
-      ApplyTheme();
-    }
+      settings_->value("General/Theme", 0).toInt() == 0 &&
+      theme::IsDark() != theme::SystemIsDark()) {
+    ApplyTheme();
   }
 #endif
 
@@ -574,7 +636,15 @@ void MainWindow::LoadSettings() {
   if (settings_->contains("MainWindow/Geometry")) {
     restoreGeometry(settings_->value("MainWindow/Geometry").toByteArray());
   } else {
-    resize(1180, 860);
+    QSize initial(1180, 860);
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+      const QRect avail = screen->availableGeometry();
+      initial.setWidth(
+          std::max(minimumWidth(), std::min(initial.width(), avail.width() - 80)));
+      initial.setHeight(std::max(minimumHeight(),
+                                 std::min(initial.height(), avail.height() - 80)));
+    }
+    resize(initial);
   }
   SetSidebarCollapsed(
       settings_->value("MainWindow/SidebarCollapsed", false).toBool(), false);

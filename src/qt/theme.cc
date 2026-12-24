@@ -21,11 +21,20 @@
 
 #include <QApplication>
 #include <QHash>
+#include <QLibrary>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
 #include <QPixmap>
 #include <QStyleHints>
+#include <QWidget>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace theme {
 
@@ -77,7 +86,7 @@ QFrame[card="true"] { background: @card; border: 1px solid @border; border-radiu
 QFrame[card="true"] QLabel { background: transparent; }
 QFrame[divider="true"] { background: @border; border: 0; max-height: 1px; min-height: 1px; }
 QFrame[cardFooter="true"] { background: @card_alt; border: 0; border-top: 1px solid @border;
-  border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+  border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }
 
 QLabel[role="h1"] { font-size: 22px; font-weight: 700; }
 QLabel[role="h2"] { font-size: 15px; font-weight: 600; }
@@ -113,7 +122,7 @@ QPushButton[kind="primary"] {
 }
 QPushButton[tall="true"] { min-height: 36px; }
 QPushButton[kind="primary"]:hover { background: @accent_hover; }
-QPushButton[kind="primary"]:disabled { background: @border_strong; color: @card; }
+QPushButton[kind="primary"]:disabled { background: @border; color: @text_muted; }
 QPushButton[kind="ghost"] { border: 0; background: transparent; min-width: 30px; padding: 0 6px; }
 QPushButton[kind="ghost"]:hover { background: @segment_bg; }
 QPushButton[kind="danger"] { color: @error; }
@@ -133,7 +142,12 @@ QLineEdit, QComboBox {
   padding: 0 10px; background: @card; selection-background-color: @accent;
 }
 QLineEdit:focus, QComboBox:focus { border-color: @accent; }
-QComboBox::drop-down { border: 0; width: 22px; }
+QComboBox::drop-down { border: 0; width: 24px; subcontrol-origin: padding; subcontrol-position: center right; }
+QComboBox::down-arrow {
+  width: 0; height: 0; margin-right: 4px;
+  border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-top: 5px solid @text_muted;
+}
 QComboBox QAbstractItemView { background: @card; border: 1px solid @border;
   selection-background-color: @accent_soft; selection-color: @text; outline: 0; }
 
@@ -141,6 +155,10 @@ QTableWidget {
   border: 0; background: @card; alternate-background-color: @card;
   selection-background-color: @accent_soft; selection-color: @text; outline: 0;
 }
+QTableWidget#searchTable {
+  border-bottom-left-radius: 11px; border-bottom-right-radius: 11px;
+}
+QTableWidget QWidget { background: transparent; }
 QTableWidget::item { padding: 0 8px; border-bottom: 1px solid @border; }
 QHeaderView { background: @card; }
 QHeaderView::section {
@@ -148,9 +166,18 @@ QHeaderView::section {
   padding: 6px 8px; font-size: 12px;
 }
 
-QPlainTextEdit#log { border: 0; background: @card_alt; padding: 4px 8px; }
+QPlainTextEdit#log {
+  border: 0; background: @card_alt; padding: 6px 10px;
+  border-bottom-left-radius: 11px; border-bottom-right-radius: 11px;
+}
 
 QCheckBox { spacing: 6px; }
+QCheckBox::indicator {
+  width: 15px; height: 15px; border-radius: 4px;
+  border: 1px solid @border_strong; background: @card;
+}
+QCheckBox::indicator:hover { border-color: @accent; }
+QCheckBox::indicator:checked { background: @accent; border-color: @accent; }
 
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: @border_strong; border-radius: 3px; min-height: 30px; }
@@ -231,7 +258,7 @@ QPalette MakePalette(const Palette& p) {
   return pal;
 }
 
-bool SystemIsDark() {
+bool SystemIsDarkImpl() {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 #else
@@ -363,13 +390,42 @@ void Apply(QApplication& app, Mode mode) {
       g_is_dark = true;
       break;
     default:
-      g_is_dark = SystemIsDark();
+      g_is_dark = SystemIsDarkImpl();
       break;
   }
 
   const Palette& p = Current();
   app.setPalette(MakePalette(p));
   app.setStyleSheet(StyleSheet(p));
+}
+
+void ApplyWindowTitleBar(QWidget* window) {
+#ifdef _WIN32
+  if (window == nullptr || !window->isWindow()) {
+    return;
+  }
+  HWND hwnd = reinterpret_cast<HWND>(window->winId());
+  if (hwnd == nullptr) {
+    return;
+  }
+  using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+  static auto fn = reinterpret_cast<DwmSetWindowAttributeFn>(
+      QLibrary::resolve("dwmapi", "DwmSetWindowAttribute"));
+  if (fn == nullptr) {
+    return;
+  }
+  const BOOL dark = g_is_dark ? TRUE : FALSE;
+  // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 2004+ / Win11), 19 = earlier Win10.
+  if (FAILED(fn(hwnd, 20, &dark, sizeof(dark)))) {
+    fn(hwnd, 19, &dark, sizeof(dark));
+  }
+#else
+  Q_UNUSED(window);
+#endif
+}
+
+bool SystemIsDark() {
+  return SystemIsDarkImpl();
 }
 
 bool IsDark() {

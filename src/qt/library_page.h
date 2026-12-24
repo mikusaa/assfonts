@@ -67,6 +67,7 @@ class LibraryPage : public QWidget {
 
  protected:
   void dragEnterEvent(QDragEnterEvent* event) override;
+  void dragLeaveEvent(QDragLeaveEvent* event) override;
   void dropEvent(QDropEvent* event) override;
 
  private:
@@ -76,6 +77,7 @@ class LibraryPage : public QWidget {
   int scan_generation_ = 0;
   int num_scans_pending_ = 0;
   bool has_changes_ = false;
+  bool is_busy_ = false;
 
   QLabel* stat_dirs_label_;
   QLabel* stat_files_label_;
@@ -84,10 +86,13 @@ class LibraryPage : public QWidget {
 
   QPushButton* rebuild_button_;
   QPushButton* update_button_;
+  QPushButton* add_button_;
   QProgressBar* busy_bar_;
 
+  QWidget* dirs_widget_;
   QVBoxLayout* dirs_layout_;
   QLabel* system_dirs_label_;
+  QLabel* drop_zone_;
   ToggleSwitch* auto_update_switch_;
   ToggleSwitch* check_on_start_switch_;
 
@@ -97,7 +102,9 @@ class LibraryPage : public QWidget {
   QPushButton* dupes_button_;
 
   QLineEdit* search_line_;
+  QAction* search_action_;
   QLabel* search_count_label_;
+  QFrame* search_divider_;
   QTableWidget* search_table_;
 
   QLabel* db_path_label_;

@@ -55,6 +55,18 @@ bool IsSubtitle(const QFileInfo& info) {
   return info.isFile() && (suffix == "ass" || suffix == "ssa");
 }
 
+bool IsGeneratedOutput(const QFileInfo& info) {
+  const QString name = info.fileName().toLower();
+  for (const char* tag : {".assfonts.", ".hdr.", ".rename.", ".cleaned."}) {
+    const QString prefix = QLatin1String(tag);
+    if (name.endsWith(prefix + QLatin1String("ass")) ||
+        name.endsWith(prefix + QLatin1String("ssa"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 QString RelativeTime(const QDateTime& time) {
   const qint64 secs = time.secsTo(QDateTime::currentDateTime());
   if (secs < 60) {
@@ -132,6 +144,7 @@ ProcessPage::ProcessPage(QSettings* settings, const FontDatabase* font_db,
 
   output_dir_row_->setVisible(output_segment_->CurrentIndex() == 1);
   output_hint_label_->setVisible(output_segment_->CurrentIndex() == 0);
+  UpdateOptionStates();
 
   RebuildTable();
   RebuildMissing();
@@ -206,10 +219,10 @@ QWidget* ProcessPage::InitFilesCard() {
 
   auto* add_files_button = ui::Button(tr("Add files"), QString(), "plus");
   auto* add_folder_button = ui::Button(tr("Add folder"), QString(), "folder");
-  auto* clear_button = ui::Button(tr("Clear list"));
+  clear_button_ = ui::Button(tr("Clear list"));
   hlayout->addWidget(add_files_button);
   hlayout->addWidget(add_folder_button);
-  hlayout->addWidget(clear_button);
+  hlayout->addWidget(clear_button_);
   layout->addWidget(header);
   layout->addWidget(ui::Divider());
 
@@ -231,11 +244,11 @@ QWidget* ProcessPage::InitFilesCard() {
   QHeaderView* header_view = table_->horizontalHeader();
   header_view->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
   header_view->setHighlightSections(false);
+  header_view->setMinimumSectionSize(36);
   header_view->setSectionResizeMode(kName, QHeaderView::Stretch);
   header_view->setSectionResizeMode(kFonts, QHeaderView::ResizeToContents);
-  header_view->setSectionResizeMode(kStatus, QHeaderView::Fixed);
+  header_view->setSectionResizeMode(kStatus, QHeaderView::ResizeToContents);
   header_view->setSectionResizeMode(kRemove, QHeaderView::Fixed);
-  header_view->resizeSection(kStatus, 176);
   header_view->resizeSection(kRemove, 44);
   layout->addWidget(table_);
 
@@ -249,6 +262,7 @@ QWidget* ProcessPage::InitFilesCard() {
   drop_layout->setContentsMargins(16, 12, 16, 16);
   drop_layout->addWidget(drop_zone_);
   layout->addWidget(drop_wrap);
+  layout->addStretch();
 
   connect(add_files_button, &QPushButton::clicked, this, [this]() {
     const QString start =
@@ -274,11 +288,14 @@ QWidget* ProcessPage::InitFilesCard() {
     }
   });
 
-  connect(clear_button, &QPushButton::clicked, this, [this]() {
-    if (is_running_) {
+  connect(clear_button_, &QPushButton::clicked, this, [this]() {
+    if (is_running_ || is_busy_) {
       return;
     }
     files_.clear();
+    has_completed_run_ = false;
+    num_run_succeeded_ = 0;
+    open_output_button_->hide();
     RebuildTable();
     RebuildMissing();
     RefreshSummary();
@@ -290,18 +307,19 @@ QWidget* ProcessPage::InitFilesCard() {
 QWidget* ProcessPage::InitMissingCard() {
   QVBoxLayout* layout = nullptr;
   missing_card_ = ui::Card(&layout, 0, 0);
-  missing_card_->setMinimumWidth(400);
+  missing_card_->setMinimumWidth(320);
 
   auto* header = new QWidget;
   auto* hlayout = new QHBoxLayout(header);
   hlayout->setContentsMargins(16, 12, 12, 12);
   hlayout->setSpacing(8);
-  hlayout->addWidget(ui::Label(tr("Missing fonts"), "h2"));
+  missing_title_label_ = ui::Label(tr("Missing fonts"), "h2");
+  hlayout->addWidget(missing_title_label_);
   missing_count_label_ = ui::Chip("0", "warn");
   hlayout->addWidget(missing_count_label_);
   hlayout->addStretch();
-  auto* copy_all_button = ui::Button(tr("Copy all names"), QString(), "copy");
-  hlayout->addWidget(copy_all_button);
+  copy_all_button_ = ui::Button(tr("Copy all names"), QString(), "copy");
+  hlayout->addWidget(copy_all_button_);
   layout->addWidget(header);
   layout->addWidget(ui::Divider());
 
@@ -319,9 +337,9 @@ QWidget* ProcessPage::InitMissingCard() {
   scroll->setMaximumHeight(420);
   layout->addWidget(scroll, 1);
 
-  auto* footer = new QFrame;
-  footer->setProperty("cardFooter", true);
-  auto* flayout = new QVBoxLayout(footer);
+  missing_footer_ = new QFrame;
+  missing_footer_->setProperty("cardFooter", true);
+  auto* flayout = new QVBoxLayout(missing_footer_);
   flayout->setContentsMargins(16, 12, 16, 14);
   flayout->setSpacing(8);
   auto* footer_label = ui::Label(
@@ -340,21 +358,23 @@ QWidget* ProcessPage::InitMissingCard() {
   footer_buttons->addWidget(retry_button_);
   footer_buttons->addStretch();
   flayout->addLayout(footer_buttons);
-  layout->addWidget(footer);
+  layout->addWidget(missing_footer_);
 
-  connect(copy_all_button, &QPushButton::clicked, this, [this]() {
+  connect(copy_all_button_, &QPushButton::clicked, this, [this]() {
     QStringList names;
     for (const auto& font : missing_fonts_) {
       if (!names.contains(font.key.name)) {
         names.append(font.key.name);
       }
     }
-    QGuiApplication::clipboard()->setText(names.join("\n"));
+    if (!names.isEmpty()) {
+      QGuiApplication::clipboard()->setText(names.join("\n"));
+    }
   });
 
   connect(pack_button_, &QPushButton::clicked, this, [this]() {
     const QStringList inputs = MissingInputs();
-    if (inputs.isEmpty() || is_busy_) {
+    if (inputs.isEmpty() || is_busy_ || is_running_) {
       return;
     }
     // Packs usually sit next to the subtitles they came with.
@@ -368,7 +388,7 @@ QWidget* ProcessPage::InitMissingCard() {
 
   connect(retry_button_, &QPushButton::clicked, this, [this]() {
     const QStringList inputs = MissingInputs();
-    if (!inputs.isEmpty() && !is_busy_) {
+    if (!inputs.isEmpty() && !is_busy_ && !is_running_ && ValidateOutputDir()) {
       emit RequestUpdateAndRetry(inputs);
     }
   });
@@ -455,6 +475,9 @@ QWidget* ProcessPage::InitOptionsCard() {
             output_hint_label_->setVisible(index == 0);
           });
 
+  connect(mode_segment_, &SegmentedControl::CurrentChanged, this,
+          [this](int) { UpdateOptionStates(); });
+
   connect(browse_button, &QPushButton::clicked, this, [this]() {
     QString start = output_dir_line_->text().trimmed();
     if (start.isEmpty() || !QDir(start).exists()) {
@@ -491,7 +514,7 @@ QWidget* ProcessPage::InitLibraryStrip() {
 
   auto_update_switch_ = new ToggleSwitch;
   auto_update_switch_->setAccessibleName(tr("Update library before processing"));
-  hlayout->addWidget(auto_update_switch_);
+  hlayout->addWidget(auto_update_switch_, 0, Qt::AlignVCenter);
   hlayout->addWidget(ui::Label(tr("Update library before processing")));
   hlayout->addSpacing(8);
 
@@ -537,8 +560,7 @@ void ProcessPage::AddPaths(const QStringList& paths) {
       continue;
     }
     // Results written by an earlier run are not inputs.
-    if (native.contains(".assfonts.", Qt::CaseInsensitive) ||
-        native.contains(".hdr.", Qt::CaseInsensitive)) {
+    if (IsGeneratedOutput(QFileInfo(native))) {
       continue;
     }
     FileItem item;
@@ -551,6 +573,8 @@ void ProcessPage::AddPaths(const QStringList& paths) {
     return;
   }
 
+  has_completed_run_ = false;
+  num_run_succeeded_ = 0;
   open_output_button_->hide();
   RebuildTable();
   RefreshSummary();
@@ -753,6 +777,7 @@ void ProcessPage::OnFileDone(const QString& input, bool is_ok,
 
   FileItem& file = files_[row];
   if (is_ok) {
+    ++num_run_succeeded_;
     file.state = State::kDone;
     file.error.clear();
   } else {
@@ -768,6 +793,7 @@ void ProcessPage::OnFileDone(const QString& input, bool is_ok,
 
 void ProcessPage::OnRunDone(bool is_stopped) {
   is_running_ = false;
+  has_completed_run_ = true;
 
   for (int idx = 0; idx < files_.size(); ++idx) {
     if (files_.at(idx).state == State::kRunning ||
@@ -777,11 +803,12 @@ void ProcessPage::OnRunDone(bool is_stopped) {
   }
 
   progress_bar_->hide();
-  start_button_->setEnabled(true);
+  start_button_->setEnabled(!is_busy_ && !files_.isEmpty());
   start_button_->setText(tr("Start"));
   start_button_->setProperty("iconName", "play");
   ui::RefreshIcon(start_button_);
-  open_output_button_->setVisible(!last_output_dir_.isEmpty());
+  open_output_button_->setVisible(num_run_succeeded_ > 0 &&
+                                  !last_output_dir_.isEmpty());
 
   RebuildTable();
   RefreshSummary();
@@ -789,11 +816,16 @@ void ProcessPage::OnRunDone(bool is_stopped) {
 
 void ProcessPage::SetBusy(bool is_busy) {
   is_busy_ = is_busy;
-  check_button_->setEnabled(!is_busy && !files_.isEmpty());
-  pack_button_->setEnabled(!is_busy);
-  retry_button_->setEnabled(!is_busy);
+  const bool idle = !is_busy && !is_running_;
+  check_button_->setEnabled(idle && !files_.isEmpty());
+  clear_button_->setEnabled(idle && !files_.isEmpty());
+  pack_button_->setEnabled(idle);
+  retry_button_->setEnabled(idle);
   if (!is_running_) {
     start_button_->setEnabled(!is_busy && !files_.isEmpty());
+  }
+  for (auto* button : table_->findChildren<QPushButton*>()) {
+    button->setEnabled(idle);
   }
 }
 
@@ -945,6 +977,7 @@ void ProcessPage::RefreshRow(int row) {
   chip->setToolTip(tooltip);
   table_->cellWidget(row, kName)->setToolTip(
       tooltip.isEmpty() ? file.path : file.path + "\n" + tooltip);
+  table_->resizeColumnToContents(kStatus);
 }
 
 void ProcessPage::RebuildTable() {
@@ -955,6 +988,7 @@ void ProcessPage::RebuildTable() {
     const QFileInfo info(files_.at(row).path);
 
     // File name with its folder underneath.
+    table_->setItem(row, kName, new QTableWidgetItem);
     auto* name_cell = new QWidget;
     auto* name_layout = new QVBoxLayout(name_cell);
     name_layout->setContentsMargins(8, 4, 8, 4);
@@ -972,6 +1006,7 @@ void ProcessPage::RebuildTable() {
 
     table_->setItem(row, kFonts, new QTableWidgetItem("–"));
 
+    table_->setItem(row, kStatus, new QTableWidgetItem);
     auto* chip_cell = new QWidget;
     auto* chip_layout = new QHBoxLayout(chip_cell);
     chip_layout->setContentsMargins(8, 0, 8, 0);
@@ -979,10 +1014,11 @@ void ProcessPage::RebuildTable() {
     chip_layout->addStretch();
     table_->setCellWidget(row, kStatus, chip_cell);
 
+    table_->setItem(row, kRemove, new QTableWidgetItem);
     auto* remove_button = ui::Button(QString(), "ghost", "x");
     remove_button->setToolTip(tr("Remove"));
     remove_button->setAccessibleName(tr("Remove %1").arg(info.fileName()));
-    remove_button->setEnabled(!is_running_);
+    remove_button->setEnabled(!is_running_ && !is_busy_);
     auto* remove_cell = new QWidget;
     auto* remove_layout = new QHBoxLayout(remove_cell);
     remove_layout->setContentsMargins(4, 0, 4, 0);
@@ -998,6 +1034,7 @@ void ProcessPage::RebuildTable() {
 
   const bool is_empty = files_.isEmpty();
   table_->setVisible(!is_empty);
+  table_->updateGeometry();
   file_count_label_->setText(QString::number(files_.size()));
   drop_zone_->setText(
       is_empty ? tr("Drop .ass / .ssa files or whole folders here\n"
@@ -1007,10 +1044,15 @@ void ProcessPage::RebuildTable() {
 }
 
 void ProcessPage::RemoveRow(int row) {
-  if (row < 0 || is_running_) {
+  if (row < 0 || is_running_ || is_busy_) {
     return;
   }
   files_.removeAt(row);
+  if (files_.isEmpty()) {
+    has_completed_run_ = false;
+    num_run_succeeded_ = 0;
+    open_output_button_->hide();
+  }
   RebuildTable();
   RebuildMissing();
   RefreshSummary();
@@ -1138,10 +1180,9 @@ void ProcessPage::RebuildMissing() {
       QStringList chars;
       for (int idx = 0; idx < codepoints.size() && idx < 12; ++idx) {
         const char32_t cp = codepoints.at(idx);
-        chars.append(QString("%1 U+%2")
-                         .arg(QString::fromUcs4(&cp, 1))
-                         .arg(codepoints.at(idx), 4, 16, QChar('0'))
-                         .toUpper());
+        const QString hex =
+            QString("%1").arg(codepoints.at(idx), 4, 16, QChar('0')).toUpper();
+        chars.append(QString("%1 U+%2").arg(QString::fromUcs4(&cp, 1), hex));
       }
       if (codepoints.size() > 12) {
         chars.append(tr("… %1 more").arg(codepoints.size() - 12));
@@ -1167,7 +1208,19 @@ void ProcessPage::RebuildMissing() {
     }
   }
 
-  missing_count_label_->setText(QString::number(missing_fonts_.size()));
+  if (missing_fonts_.isEmpty() && !glyph_issues_.isEmpty()) {
+    missing_title_label_->setText(tr("Missing characters"));
+    ui::SetChip(missing_count_label_, QString::number(glyph_issues_.size()),
+                "info");
+    copy_all_button_->hide();
+    missing_footer_->hide();
+  } else {
+    missing_title_label_->setText(tr("Missing fonts"));
+    ui::SetChip(missing_count_label_, QString::number(missing_fonts_.size()),
+                "warn");
+    copy_all_button_->show();
+    missing_footer_->show();
+  }
   retry_button_->setText(tr("Update library and retry %n file(s)", "",
                             num_files_missing));
   retry_button_->setVisible(num_files_missing > 0);
@@ -1178,7 +1231,9 @@ void ProcessPage::RebuildMissing() {
 
 void ProcessPage::RefreshSummary() {
   const bool is_empty = files_.isEmpty();
-  check_button_->setEnabled(!is_empty && !is_busy_ && !is_running_);
+  const bool idle = !is_busy_ && !is_running_;
+  check_button_->setEnabled(!is_empty && idle);
+  clear_button_->setEnabled(!is_empty && idle);
   if (!is_running_) {
     start_button_->setEnabled(!is_empty && !is_busy_);
   }
@@ -1200,23 +1255,20 @@ void ProcessPage::RefreshSummary() {
   int num_done = 0;
   int num_failed = 0;
   int num_missing = 0;
-  bool has_run = false;
   for (const auto& file : files_) {
     if (!file.missing.isEmpty()) {
       ++num_missing;
     }
     if (file.state == State::kDone) {
       ++num_done;
-      has_run = true;
-    } else if (file.state == State::kFailed) {
-      has_run = true;
-      if (file.missing.isEmpty()) {
-        ++num_failed;
-      }
+    } else if (file.state == State::kUnreadable) {
+      ++num_failed;
+    } else if (file.state == State::kFailed && file.missing.isEmpty()) {
+      ++num_failed;
     }
   }
 
-  if (has_run) {
+  if (has_completed_run_) {
     summary_label_->setText(
         tr("Finished: %1 succeeded · %2 missing fonts · %3 failed")
             .arg(num_done)
@@ -1232,19 +1284,42 @@ void ProcessPage::RefreshSummary() {
   }
 }
 
-void ProcessPage::Start(const QStringList& inputs) {
-  if (inputs.isEmpty() || is_busy_ || is_running_) {
-    return;
-  }
+void ProcessPage::UpdateOptionStates() {
+  const bool is_embed_only = mode_segment_->CurrentIndex() == 2;
+  rename_switch_->setEnabled(!is_embed_only);
+  combined_switch_->setEnabled(!is_embed_only);
+}
 
+bool ProcessPage::ValidateOutputDir() {
   if (output_segment_->CurrentIndex() == 1) {
     const QString dir = output_dir_line_->text().trimmed();
     if (dir.isEmpty()) {
       output_dir_line_->setFocus();
       summary_label_->setText(tr("Choose an output folder first."));
-      return;
+      return false;
     }
     QDir().mkpath(dir);
+  }
+  return true;
+}
+
+QStringList ProcessPage::FilterExisting(const QStringList& inputs) const {
+  QStringList existing;
+  for (const auto& input : inputs) {
+    if (IndexOf(input) >= 0) {
+      existing.append(input);
+    }
+  }
+  return existing;
+}
+
+void ProcessPage::Start(const QStringList& inputs) {
+  if (inputs.isEmpty() || is_busy_ || is_running_) {
+    return;
+  }
+
+  if (!ValidateOutputDir()) {
+    return;
   }
 
   QStringList outputs;
@@ -1259,7 +1334,9 @@ void ProcessPage::Start(const QStringList& inputs) {
   last_output_dir_ = outputs.isEmpty() ? QString() : outputs.first();
 
   is_running_ = true;
+  has_completed_run_ = false;
   num_finished_ = 0;
+  num_run_succeeded_ = 0;
   num_to_run_ = inputs.size();
   progress_bar_->setRange(0, num_to_run_);
   progress_bar_->setValue(0);
@@ -1292,10 +1369,11 @@ QVariantMap ProcessPage::Options() const {
       break;
   }
 
+  const bool is_embed_only = mode_segment_->CurrentIndex() == 2;
   options["subset_only"] = mode_segment_->CurrentIndex() == 1;
-  options["embed_only"] = mode_segment_->CurrentIndex() == 2;
-  options["rename"] = rename_switch_->isChecked();
-  options["combined"] = combined_switch_->isChecked();
+  options["embed_only"] = is_embed_only;
+  options["rename"] = !is_embed_only && rename_switch_->isChecked();
+  options["combined"] = !is_embed_only && combined_switch_->isChecked();
 
   return options;
 }

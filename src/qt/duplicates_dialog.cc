@@ -33,6 +33,7 @@
 #include <QVBoxLayout>
 
 #include "log_translator.h"
+#include "theme.h"
 
 namespace {
 
@@ -153,6 +154,23 @@ DuplicatesDialog::DuplicatesDialog(const FontDatabase* font_db,
     group_widgets_.append({group.kind, widget});
     list_layout->addWidget(widget);
   }
+  // Keep initial checkbox state consistent when a file appears in multiple groups.
+  for (auto it = checks_by_path_.begin(); it != checks_by_path_.end(); ++it) {
+    if (it.value().size() <= 1) {
+      continue;
+    }
+    bool any_checked = false;
+    for (const QCheckBox* box : it.value()) {
+      if (box->isChecked()) {
+        any_checked = true;
+        break;
+      }
+    }
+    for (QCheckBox* box : it.value()) {
+      const QSignalBlocker blocker(box);
+      box->setChecked(any_checked);
+    }
+  }
   if (report.groups.isEmpty()) {
     list_layout->addWidget(
         ui::Label(tr("No duplicates or name conflicts found."), "muted"));
@@ -193,6 +211,7 @@ DuplicatesDialog::DuplicatesDialog(const FontDatabase* font_db,
 
   RefreshButton();
   ui::RefreshIcons(this);
+  theme::ApplyWindowTitleBar(this);
 }
 
 QWidget* DuplicatesDialog::GroupWidget(const duplicates::Group& group) {

@@ -84,8 +84,28 @@ class FTFace {
   void Destroy() {
     if (ft_face_) {
       FT_Done_Face(ft_face_);
+      ft_face_ = nullptr;
     }
   }
+};
+
+// Keeps an open font file buffer (on Windows) or pathname alive across
+// multiple FT_Open_Face calls on the same font file (e.g. .ttc collections).
+class FTFontSource {
+ public:
+  FTFontSource() = default;
+  ~FTFontSource();
+
+  FTFontSource(const FTFontSource&) = delete;
+  FTFontSource& operator=(const FTFontSource&) = delete;
+
+  FT_Error Open(const AString& filepathname);
+  const FT_Open_Args& args() const { return args_; }
+
+ private:
+  FT_StreamRec stream_ = {};
+  FT_Open_Args args_ = {};
+  AString path_;
 };
 
 FT_Error NewOpenArgs(const AString& filepathname, FT_StreamRec& stream,

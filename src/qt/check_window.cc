@@ -23,6 +23,8 @@
 
 #include <assfonts.h>
 
+#include "theme.h"
+
 // This fork publishes its own releases; upstream (wyzdwdz/assfonts and its
 // Gitee mirror) knows nothing of them.
 constexpr char DOWNLOAD_URL[] =
@@ -56,36 +58,54 @@ void CheckWindow::AddLabels(QGridLayout* layout) {
   layout->addWidget(latest_version_label, 1, 0);
   layout->addWidget(latest_version_label_num_, 1, 1);
 
-  link_ = new QLabel(QString("<a href=\"") + DOWNLOAD_URL + "\">" +
-                     DOWNLOAD_URL + "</a>");
+  download_url_ = DOWNLOAD_URL;
+  link_ = new QLabel;
   link_->setTextFormat(Qt::RichText);
   link_->setTextInteractionFlags(Qt::TextBrowserInteraction);
   link_->setOpenExternalLinks(true);
+  UpdateLinkText();
 
   layout->addWidget(link_, 2, 0, 1, 2);
+}
+
+void CheckWindow::UpdateLinkText() {
+  const QString color = theme::Current().info.name(QColor::HexRgb);
+  link_->setText(QString("<a href=\"%1\" style=\"color: %2;\">%1</a>")
+                     .arg(download_url_, color));
+}
+
+void CheckWindow::RefreshTheme() {
+  theme::ApplyWindowTitleBar(this);
+  UpdateLinkText();
 }
 
 void CheckWindow::InitConcurrents() {
   watcher_version_ = new QFutureWatcher<QString>(this);
   connect(watcher_version_, &QFutureWatcher<QString>::finished, this, [this]() {
     latest_version_label_num_->setText(watcher_version_->result());
+    adjustSize();
   });
 
   QFuture<QString> future_version =
-      QtConcurrent::run([this] { return CheckWindow::GetLatestVersion(); });
+      QtConcurrent::run([] { return CheckWindow::GetLatestVersion(); });
   watcher_version_->setFuture(future_version);
 
   watcher_link_ = new QFutureWatcher<QString>(this);
-  connect(watcher_link_, &QFutureWatcher<QString>::finished, this,
-          [this]() { link_->setText(watcher_link_->result()); });
+  connect(watcher_link_, &QFutureWatcher<QString>::finished, this, [this]() {
+    download_url_ = watcher_link_->result();
+    UpdateLinkText();
+    adjustSize();
+  });
 
   QFuture<QString> future_link =
-      QtConcurrent::run([this] { return CheckWindow::GetDownloadLink(); });
+      QtConcurrent::run([] { return CheckWindow::GetDownloadLink(); });
   watcher_link_->setFuture(future_link);
 }
 
 QString CheckWindow::GetLatestVersion() {
   httplib::Client client("https://raw.githubusercontent.com");
+  client.set_connection_timeout(3);
+  client.set_read_timeout(5);
 
   auto res = client.Get("/mikusaa/assfonts/HEAD/VERSION");
 
@@ -97,5 +117,5 @@ QString CheckWindow::GetLatestVersion() {
 }
 
 QString CheckWindow::GetDownloadLink() {
-  return QString("<a href=\"") + DOWNLOAD_URL + "\">" + DOWNLOAD_URL + "</a>";
+  return QString(DOWNLOAD_URL);
 }

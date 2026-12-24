@@ -29,10 +29,15 @@ ToggleSwitch::ToggleSwitch(QWidget* parent) : QAbstractButton(parent) {
   setCheckable(true);
   setCursor(Qt::PointingHandCursor);
   setFocusPolicy(Qt::StrongFocus);
+  setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 }
 
 QSize ToggleSwitch::sizeHint() const {
-  return QSize(36, 20);
+  return QSize(40, 24);
+}
+
+QSize ToggleSwitch::minimumSizeHint() const {
+  return sizeHint();
 }
 
 void ToggleSwitch::paintEvent(QPaintEvent*) {
@@ -41,7 +46,7 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing);
 
-  QRectF track(0, (height() - 20) / 2.0, 36, 20);
+  QRectF track((width() - 36) / 2.0, (height() - 20) / 2.0, 36, 20);
   QColor track_color = isChecked() ? p.accent : p.border_strong;
   if (!isEnabled()) {
     track_color.setAlphaF(0.45);
@@ -55,7 +60,7 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     QPen focus_pen(p.accent, 1.5);
     painter.setPen(focus_pen);
     painter.setBrush(Qt::NoBrush);
-    painter.drawRoundedRect(track.adjusted(-2, -2, 2, 2), 12, 12);
+    painter.drawRoundedRect(track.adjusted(-1.5, -1.5, 1.5, 1.5), 11.5, 11.5);
     painter.setPen(Qt::NoPen);
   }
 
@@ -67,6 +72,7 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
 ElidedLabel::ElidedLabel(const QString& text, QWidget* parent)
     : QLabel(text, parent) {
   setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  setAttribute(Qt::WA_TranslucentBackground);
 }
 
 QSize ElidedLabel::minimumSizeHint() const {
@@ -75,7 +81,15 @@ QSize ElidedLabel::minimumSizeHint() const {
 
 void ElidedLabel::paintEvent(QPaintEvent*) {
   QPainter painter(this);
-  painter.setPen(palette().color(foregroundRole()));
+  const QString role = property("role").toString();
+  const theme::Palette& p = theme::Current();
+  QColor color = palette().color(foregroundRole());
+  if (role == "caption" || role == "muted" || role == "mono") {
+    color = p.text_muted;
+  } else if (role.isEmpty()) {
+    color = p.text;
+  }
+  painter.setPen(color);
   painter.setFont(font());
   const QString elided =
       fontMetrics().elidedText(text(), Qt::ElideMiddle, contentsRect().width());
@@ -249,7 +263,17 @@ void RefreshIcon(QAbstractButton* button) {
   const int size = button->property("iconPx").isValid()
                        ? button->property("iconPx").toInt()
                        : 16;
-  button->setIcon(theme::Icon(name, color, size));
+  QIcon icon;
+  const QIcon normal_icon = theme::Icon(name, color, size);
+  const QIcon disabled_icon = theme::Icon(name, p.text_muted, size);
+  for (const qreal dpr : {1.0, 2.0}) {
+    const QSize px = QSize(size, size) * dpr;
+    icon.addPixmap(normal_icon.pixmap(px), QIcon::Normal, QIcon::Off);
+    icon.addPixmap(normal_icon.pixmap(px), QIcon::Normal, QIcon::On);
+    icon.addPixmap(disabled_icon.pixmap(px), QIcon::Disabled, QIcon::Off);
+    icon.addPixmap(disabled_icon.pixmap(px), QIcon::Disabled, QIcon::On);
+  }
+  button->setIcon(icon);
   button->setIconSize(QSize(size, size));
 }
 

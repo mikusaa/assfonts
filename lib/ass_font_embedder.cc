@@ -76,14 +76,16 @@ bool AssFontEmbedder::Run(const bool is_subset_only, const bool is_embed_only,
 
   size_t num_line = 0;
 
-  WriteOutput(text, num_line, output_ass);
+  if (!WriteOutput(text, num_line, output_ass)) {
+    return false;
+  }
 
   logger_->Info(_ST("Create font-embeded subtitle: \"{}\""),
                 output_path.native());
   return true;
 }
 
-void AssFontEmbedder::WriteOutput(const std::vector<std::string>& text,
+bool AssFontEmbedder::WriteOutput(const std::vector<std::string>& text,
                                   size_t& num_line, std::ofstream& output_ass) {
   for (auto& line : text) {
     ++num_line;
@@ -91,7 +93,9 @@ void AssFontEmbedder::WriteOutput(const std::vector<std::string>& text,
     if (Trim(ToLower(line)) == "[events]") {
       output_ass << "[Fonts]";
       bool has_none_ttf = false;
-      WriteFonts(has_none_ttf, output_ass);
+      if (!WriteFonts(has_none_ttf, output_ass)) {
+        return false;
+      }
       output_ass << "\n\n" << line;
 
       if (has_none_ttf && !is_non_ttf_quiet_) {
@@ -109,9 +113,10 @@ void AssFontEmbedder::WriteOutput(const std::vector<std::string>& text,
       output_ass << '\n';
     }
   }
+  return true;
 }
 
-void AssFontEmbedder::WriteFonts(bool& has_none_ttf,
+bool AssFontEmbedder::WriteFonts(bool& has_none_ttf,
                                  std::ofstream& output_ass) {
   for (const auto& font : subfonts_info_) {
     fs::path font_path(font.subfont_path);
@@ -135,6 +140,10 @@ void AssFontEmbedder::WriteFonts(bool& has_none_ttf,
 #endif
 
     std::ifstream is(font.subfont_path, std::ios::binary);
+    if (!is.is_open()) {
+      logger_->Error(_ST("\"{}\" cannot be opened."), font.subfont_path);
+      return false;
+    }
     std::ostringstream ostrm;
     ostrm << is.rdbuf();
     std::string font_data(ostrm.str());
@@ -144,6 +153,7 @@ void AssFontEmbedder::WriteFonts(bool& has_none_ttf,
     output_ass << uu_str;
     ostrm.clear();
   }
+  return true;
 }
 
 bool AssFontEmbedder::WriteRenamed(AString& path,

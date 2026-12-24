@@ -85,7 +85,7 @@ class AssParser {
 
   void set_output_dir_path(const AString& output_dir_path);
 
-  bool ReadFile(const AString& ass_file_path);
+  bool ReadFile(const AString& ass_file_path, bool clean_fonts = true);
 
   bool get_has_fonts() const;
 
@@ -133,7 +133,7 @@ class AssParser {
 
   std::vector<RenameInfo> rename_infos_;
 
-  void SkipFontsLines(std::istringstream& is, unsigned int line_num);
+  void SkipFontsLines(std::istringstream& is, unsigned int& line_num);
 
   bool GetUTF8(const std::ifstream& is, std::string& res);
 

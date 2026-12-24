@@ -21,8 +21,10 @@
 
 #include <algorithm>
 
+#include <QAction>
 #include <QDir>
 #include <QDragEnterEvent>
+#include <QDragLeaveEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -30,6 +32,7 @@
 #include <QHeaderView>
 #include <QMimeData>
 #include <QScrollArea>
+#include <QUrl>
 #include <QtConcurrent>
 
 #include "duplicates_dialog.h"
@@ -41,7 +44,9 @@ namespace {
 QWidget* StatTile(const QString& title, QLabel** value) {
   QVBoxLayout* layout = nullptr;
   QFrame* card = ui::Card(&layout, 14, 2);
-  layout->addWidget(ui::Label(title, "caption"));
+  auto* title_label = ui::Label(title, "caption");
+  title_label->setWordWrap(false);
+  layout->addWidget(title_label);
   *value = ui::Label("–", "stat");
   layout->addWidget(*value);
   return card;
@@ -96,8 +101,6 @@ LibraryPage::LibraryPage(QSettings* settings, const FontDatabase* font_db,
       settings_->value("Library/AutoUpdate", true).toBool());
   check_on_start_switch_->setChecked(
       settings_->value("Library/CheckOnStart", true).toBool());
-
-  RebuildDirs();
 }
 
 QWidget* LibraryPage::InitHeader() {
@@ -159,16 +162,16 @@ QWidget* LibraryPage::InitDirsCard() {
   hlayout->setContentsMargins(16, 12, 12, 12);
   hlayout->addWidget(ui::Label(tr("Font folders"), "h2"));
   hlayout->addStretch();
-  auto* add_button = ui::Button(tr("Add folder"), QString(), "plus");
-  hlayout->addWidget(add_button);
+  add_button_ = ui::Button(tr("Add folder"), QString(), "plus");
+  hlayout->addWidget(add_button_);
   layout->addWidget(header);
   layout->addWidget(ui::Divider());
 
-  auto* dirs_widget = new QWidget;
-  dirs_layout_ = new QVBoxLayout(dirs_widget);
+  dirs_widget_ = new QWidget;
+  dirs_layout_ = new QVBoxLayout(dirs_widget_);
   dirs_layout_->setContentsMargins(0, 0, 0, 0);
   dirs_layout_->setSpacing(0);
-  layout->addWidget(dirs_widget);
+  layout->addWidget(dirs_widget_);
 
   // System fonts are always read by the library.
   auto* system_row = new QWidget;
@@ -189,10 +192,10 @@ QWidget* LibraryPage::InitDirsCard() {
   auto* drop_wrap = new QWidget;
   auto* drop_layout = new QVBoxLayout(drop_wrap);
   drop_layout->setContentsMargins(16, 4, 16, 14);
-  auto* drop_zone = new QLabel(tr("Drop font folders here to add them"));
-  drop_zone->setObjectName("dropZone");
-  drop_zone->setAlignment(Qt::AlignCenter);
-  drop_layout->addWidget(drop_zone);
+  drop_zone_ = new QLabel(tr("Drop font folders here to add them"));
+  drop_zone_->setObjectName("dropZone");
+  drop_zone_->setAlignment(Qt::AlignCenter);
+  drop_layout->addWidget(drop_zone_);
   layout->addWidget(drop_wrap);
 
   auto* footer = new QFrame;
@@ -207,7 +210,10 @@ QWidget* LibraryPage::InitDirsCard() {
   flayout->addStretch();
   layout->addWidget(footer);
 
-  connect(add_button, &QPushButton::clicked, this, [this]() {
+  connect(add_button_, &QPushButton::clicked, this, [this]() {
+    if (is_busy_) {
+      return;
+    }
     const QString path = QFileDialog::getExistingDirectory(
         this, tr("Choose a font folder"),
         dirs_.isEmpty() ? QDir::homePath() : dirs_.last());
@@ -218,6 +224,10 @@ QWidget* LibraryPage::InitDirsCard() {
 
   connect(auto_update_switch_, &ToggleSwitch::toggled, this,
           &LibraryPage::AutoUpdateChanged);
+  connect(check_on_start_switch_, &ToggleSwitch::toggled, this,
+          [this](bool checked) {
+            settings_->setValue("Library/CheckOnStart", checked);
+          });
 
   return card;
 }
@@ -242,6 +252,9 @@ QWidget* LibraryPage::InitDupesCard() {
   layout->addWidget(dupes_summary_label_);
 
   connect(dupes_button_, &QPushButton::clicked, this, [this]() {
+    if (is_busy_) {
+      return;
+    }
     DuplicatesDialog dialog(font_db_, dupes_report_, dirs_, settings_, this);
     dialog.exec();
     if (dialog.HasMoved()) {
@@ -266,17 +279,24 @@ QWidget* LibraryPage::InitSearchCard() {
   search_line_->setPlaceholderText(
       tr("Font name, PostScript name or file name"));
   search_line_->setClearButtonEnabled(true);
-  search_line_->addAction(theme::Icon("search", theme::Current().text_muted, 16),
-                          QLineEdit::LeadingPosition);
+  search_action_ = search_line_->addAction(
+      theme::Icon("search", theme::Current().text_muted, 16),
+      QLineEdit::LeadingPosition);
   search_line_->setAccessibleName(tr("Find a font"));
   hlayout->addWidget(search_line_, 1);
 
   search_count_label_ = ui::Label(QString(), "caption");
+  search_count_label_->setWordWrap(false);
+  search_count_label_->setSizePolicy(QSizePolicy::Maximum,
+                                     QSizePolicy::Preferred);
   hlayout->addWidget(search_count_label_);
   layout->addWidget(header);
-  layout->addWidget(ui::Divider());
+  search_divider_ = ui::Divider();
+  search_divider_->hide();
+  layout->addWidget(search_divider_);
 
   search_table_ = new QTableWidget(0, 4);
+  search_table_->setObjectName("searchTable");
   search_table_->setHorizontalHeaderLabels(
       {tr("Font name"), tr("Weight / style"), tr("PostScript name"),
        tr("File")});
@@ -287,7 +307,7 @@ QWidget* LibraryPage::InitSearchCard() {
   search_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
   search_table_->setTextElideMode(Qt::ElideMiddle);
   search_table_->setWordWrap(false);
-  search_table_->setMinimumHeight(200);
+  search_table_->setMaximumHeight(320);
   QHeaderView* header_view = search_table_->horizontalHeader();
   header_view->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
   header_view->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -328,6 +348,9 @@ void LibraryPage::AddDirs(const QStringList& dirs) {
 }
 
 void LibraryPage::RemoveDir(const QString& dir) {
+  if (is_busy_) {
+    return;
+  }
   dirs_.removeAll(dir);
   SaveSettings();
   RebuildDirs();
@@ -400,9 +423,15 @@ void LibraryPage::RefreshDupes() {
 }
 
 void LibraryPage::SetBusy(bool is_busy) {
+  is_busy_ = is_busy;
   update_button_->setEnabled(!is_busy);
   rebuild_button_->setEnabled(!is_busy);
+  add_button_->setEnabled(!is_busy);
+  dupes_button_->setEnabled(!is_busy && !dupes_report_.groups.isEmpty());
   busy_bar_->setVisible(is_busy);
+  for (auto* button : dirs_widget_->findChildren<QPushButton*>()) {
+    button->setEnabled(!is_busy);
+  }
 }
 
 void LibraryPage::ShowSearch(const QString& text) {
@@ -428,17 +457,45 @@ void LibraryPage::SaveSettings() {
 
 void LibraryPage::RefreshTheme() {
   ui::RefreshIcons(this);
-  search_line_->actions().first()->setIcon(
-      theme::Icon("search", theme::Current().text_muted, 16));
-}
-
-void LibraryPage::dragEnterEvent(QDragEnterEvent* event) {
-  if (event->mimeData()->hasUrls()) {
-    event->acceptProposedAction();
+  if (search_action_ != nullptr) {
+    search_action_->setIcon(
+        theme::Icon("search", theme::Current().text_muted, 16));
+  }
+  const QColor muted = theme::Current().text_muted;
+  for (int row = 0; row < search_table_->rowCount(); ++row) {
+    if (auto* item = search_table_->item(row, 3)) {
+      item->setForeground(muted);
+    }
   }
 }
 
+void LibraryPage::dragEnterEvent(QDragEnterEvent* event) {
+  if (is_busy_ || !event->mimeData()->hasUrls()) {
+    return;
+  }
+  const auto urls = event->mimeData()->urls();
+  const bool has_dir =
+      std::any_of(urls.begin(), urls.end(), [](const QUrl& url) {
+        return url.isLocalFile() && QFileInfo(url.toLocalFile()).isDir();
+      });
+  if (has_dir) {
+    event->acceptProposedAction();
+    drop_zone_->setProperty("active", true);
+    ui::Repolish(drop_zone_);
+  }
+}
+
+void LibraryPage::dragLeaveEvent(QDragLeaveEvent*) {
+  drop_zone_->setProperty("active", false);
+  ui::Repolish(drop_zone_);
+}
+
 void LibraryPage::dropEvent(QDropEvent* event) {
+  drop_zone_->setProperty("active", false);
+  ui::Repolish(drop_zone_);
+  if (is_busy_) {
+    return;
+  }
   QStringList dirs;
   for (const auto& url : event->mimeData()->urls()) {
     if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isDir()) {
@@ -490,6 +547,7 @@ void LibraryPage::RebuildDirs() {
     auto* remove_button = ui::Button(QString(), "ghost", "trash");
     remove_button->setToolTip(tr("Remove from library"));
     remove_button->setAccessibleName(tr("Remove %1 from library").arg(dir));
+    remove_button->setEnabled(!is_busy_);
     hlayout->addWidget(remove_button);
 
     dirs_layout_->addWidget(row);
@@ -545,11 +603,23 @@ void LibraryPage::RebuildDirs() {
     dirs_layout_->addWidget(empty);
     dirs_layout_->addWidget(ui::Divider());
   }
+
+  if (num_scans_pending_ == 0) {
+    QMetaObject::invokeMethod(
+        this,
+        [this, generation]() {
+          if (generation == scan_generation_) {
+            emit ChangesScanned(false);
+          }
+        },
+        Qt::QueuedConnection);
+  }
 }
 
 void LibraryPage::RunSearch() {
   const QString text = search_line_->text().trimmed();
   if (text.isEmpty()) {
+    search_divider_->hide();
     search_table_->hide();
     search_count_label_->clear();
     return;
@@ -581,7 +651,14 @@ void LibraryPage::RunSearch() {
     search_table_->setItem(row, 3, file_item);
   }
 
-  search_table_->setVisible(!fonts.isEmpty());
+  const bool has_results = !fonts.isEmpty();
+  search_divider_->setVisible(has_results);
+  search_table_->setVisible(has_results);
+  if (has_results) {
+    const int header_h = search_table_->horizontalHeader()->sizeHint().height();
+    const int desired_h = header_h + fonts.size() * 34 + 4;
+    search_table_->setFixedHeight(std::min(320, desired_h));
+  }
   search_count_label_->setText(
       fonts.size() >= kLimit
           ? tr("First %1 matches").arg(kLimit)

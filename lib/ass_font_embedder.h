@@ -61,9 +61,9 @@ class AssFontEmbedder {
   bool is_non_ttf_quiet_ = false;
   std::map<std::string, std::string> fontname_map_;
 
-  void WriteOutput(const std::vector<std::string>& text, size_t& num_line,
+  bool WriteOutput(const std::vector<std::string>& text, size_t& num_line,
                    std::ofstream& output_ass);
-  void WriteFonts(bool& has_none_ttf, std::ofstream& output_ass);
+  bool WriteFonts(bool& has_none_ttf, std::ofstream& output_ass);
 
   std::string UUEncode(const char* begin, const char* end,
                        bool insert_linebreaks);
