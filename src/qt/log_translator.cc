@@ -182,6 +182,16 @@ QString LogTranslator::Translate(const QString& msg) {
        [](const Match& m) {
          return tr("Failed to subset \"%1\"").arg(m.captured(1));
        }},
+      {QRegularExpression("^Converted OTF to TTF: " QUOTED "$"),
+       [](const Match& m) {
+         return tr("Converted OTF to TTF: \"%1\"").arg(m.captured(1));
+       }},
+      {QRegularExpression("^Failed to convert OTF to TTF: " QUOTED
+                          "\\[(\\d+)\\] \\((.*)\\)$"),
+       [](const Match& m) {
+         return tr("Failed to convert OTF to TTF: \"%1\" (%2)")
+             .arg(m.captured(1), m.captured(3));
+       }},
       {QRegularExpression("^Create font-embeded subtitle: " QUOTED "$"),
        [](const Match& m) {
          return tr("Wrote subtitle with embedded fonts \"%1\"")

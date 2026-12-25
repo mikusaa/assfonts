@@ -49,6 +49,8 @@ class AssFontEmbedder {
   void set_output_dir_path(const AString& output_ass_path);
   // Skips the warnings about embedding fonts that are not .ttf.
   void set_non_ttf_quiet(const bool is_non_ttf_quiet);
+  // Converts CFF/CFF2 OpenType fonts to TrueType before embedding.
+  void set_otf_to_ttf(const bool is_otf_to_ttf);
   bool Run(const bool is_subset_only, const bool is_embed_only,
            const bool is_rename = false);
   void Clear();
@@ -59,6 +61,7 @@ class AssFontEmbedder {
   std::shared_ptr<Logger> logger_;
   AString output_dir_path_;
   bool is_non_ttf_quiet_ = false;
+  bool is_otf_to_ttf_ = false;
   std::map<std::string, std::string> fontname_map_;
 
   bool WriteOutput(const std::vector<std::string>& text, size_t& num_line,

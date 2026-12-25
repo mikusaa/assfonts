@@ -54,6 +54,8 @@ the similar effect as those graphical subtitles such as PGS.
 .TP
 \fB\-\-quiet\-non\-ttf\fR     <\fIbool\fR>    Do not warn about embedding non\-TTF (e.g. .otf) fonts (Default: False)
 .TP
+\fB\-\-otf\-to\-ttf\fR        <\fIbool\fR>    Convert OTF (CFF) fonts to TTF (Default: False)
+.TP
 \fB\-v\fR, \fB\-\-verbose\fR       <\fInum\fR>     Set logging level (0 to 3), 0 is off  (Default: 3)
 .TP
 \fB\-h\fR, \fB\-\-help\fR                    Get help info
@@ -63,7 +65,8 @@ This program will ignore this rule and embed non\-ttf fonts in by force.
 Some video players may not load these fonts correctly
 (libass\-based players such as mpv load them fine).
 Give \fB\-\-quiet\-non\-ttf\fR to skip the warnings.
-One recommended solution is to subset fonts without embedding firstly by giving option \fB\-s\fR or \fB\-\-subset\-only\fR.
+Pass \fB\-\-otf\-to\-ttf\fR to automatically convert OTF (CFF/CFF2) fonts to TrueType (.ttf) in all modes (conversion failure aborts the subtitle).
+Alternatively, subset fonts without embedding firstly by giving option \fB\-s\fR or \fB\-\-subset\-only\fR.
 Then convert those subsetted fonts to .ttf fonts using some 3rdparty tools like \fBotf2ttf\fR.
 Finally, rerun this program by giving option \fB\-e\fR or \fB\-\-embed\-only\fR and setting fonts directory to subsetted fonts.
 For example:

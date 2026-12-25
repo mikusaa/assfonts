@@ -121,6 +121,9 @@ SettingsPage::SettingsPage(QSettings* settings, QWidget* parent)
                     "processing.")),
        SwitchRow(&open_output_switch_, tr("Open the output folder when done"),
                  tr("Only when every file succeeded.")),
+       SwitchRow(&otf_to_ttf_switch_, tr("Convert OTF fonts to TTF"),
+                 tr("Converts OpenType CFF fonts to TrueType for better "
+                    "player compatibility.")),
        SwitchRow(&warn_non_ttf_switch_, tr("Warn when embedding OTF fonts"),
                  tr("The ASS specs only allow TrueType fonts, but most "
                     "modern players load OTF fine."))}));
@@ -182,8 +185,11 @@ SettingsPage::SettingsPage(QSettings* settings, QWidget* parent)
       settings_->value("Run/AutoPrecheck", true).toBool());
   open_output_switch_->setChecked(
       settings_->value("Run/OpenOutput", false).toBool());
+  otf_to_ttf_switch_->setChecked(
+      settings_->value("Run/OtfToTtf", false).toBool());
   warn_non_ttf_switch_->setChecked(
       settings_->value("Run/WarnNonTtf", true).toBool());
+  warn_non_ttf_switch_->setEnabled(!otf_to_ttf_switch_->isChecked());
   auto_clear_switch_->setChecked(
       settings_->value("Log/AutoClear", true).toBool());
   auto_expand_switch_->setChecked(
@@ -210,6 +216,11 @@ SettingsPage::SettingsPage(QSettings* settings, QWidget* parent)
   connect(open_output_switch_, &ToggleSwitch::toggled, this,
           [this](bool checked) {
             settings_->setValue("Run/OpenOutput", checked);
+          });
+  connect(otf_to_ttf_switch_, &ToggleSwitch::toggled, this,
+          [this](bool checked) {
+            settings_->setValue("Run/OtfToTtf", checked);
+            warn_non_ttf_switch_->setEnabled(!checked);
           });
   connect(warn_non_ttf_switch_, &ToggleSwitch::toggled, this,
           [this](bool checked) {

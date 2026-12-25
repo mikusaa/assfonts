@@ -33,6 +33,8 @@ ZH_CN = {
     "Process subtitles": "处理字幕",
     "Font library": "字体库",
     "Settings": "设置",
+    "Expand sidebar": "展开侧边栏",
+    "Collapse sidebar": "收起侧边栏",
     "Check for updates": "检查更新",
     "Processing %n subtitle(s)": "处理 %n 个字幕",
     "Rebuilding font library": "完全重建字体库",
@@ -267,6 +269,10 @@ ZH_CN = {
     "Shows missing fonts right away instead of after processing.":
         "拖入文件后立刻检查缺不缺字体，不必等到处理完。",
     "Open the output folder when done": "完成后打开输出文件夹",
+    "Convert OTF fonts to TTF": "自动将 OTF 字体转为 TTF",
+    "Converts OpenType CFF fonts to TrueType for better player "
+    "compatibility.":
+        "将 OpenType CFF 字体转换为 TrueType，以获得更好的播放器兼容性。",
     "Warn when embedding OTF fonts": "嵌入 OTF 字体时提示",
     "The ASS specs only allow TrueType fonts, but most modern players load "
     "OTF fine.":
@@ -336,6 +342,9 @@ ZH_CN = {
     "Created folder for subset fonts \"%1\"": "已创建子集字体文件夹「%1」",
     "Cannot create folder for subset fonts: %1": "无法创建子集字体文件夹：%1",
     "Failed to subset \"%1\"": "子集化失败：「%1」",
+    "Converted OTF to TTF: \"%1\"": "已将 OTF 转为 TTF：「%1」",
+    "Failed to convert OTF to TTF: \"%1\" (%2)":
+        "OTF 转 TTF 失败：「%1」（%2）",
     "Wrote subtitle with embedded fonts \"%1\"": "已输出内嵌字体的字幕「%1」",
     "Wrote subtitle with renamed fonts \"%1\"": "已输出字体重命名的字幕「%1」",
     "Cannot write file %1": "无法写入文件 %1",

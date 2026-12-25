@@ -147,6 +147,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
                  const unsigned int is_embed_only, const unsigned int is_rename,
                  const unsigned int is_font_combined,
                  const unsigned int is_non_ttf_quiet,
+                 const unsigned int is_otf_to_ttf,
                  const unsigned int num_thread, const AssfontsLogCallback cb,
                  const enum ASSFONTS_LOG_LEVEL log_level) {
   auto logger = std::make_shared<ass::Logger>(ass::Logger(cb, log_level));
@@ -265,7 +266,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
                            input.stem().native() + _ST("_subsetted"));
       }
 
-      if (!fsub.Run(is_embed_only, is_rename)) {
+      if (!fsub.Run(is_embed_only, is_rename, is_otf_to_ttf)) {
         return finish();
       }
 
@@ -273,6 +274,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
 
       afe.set_output_dir_path(output.native());
       afe.set_non_ttf_quiet(is_non_ttf_quiet);
+      afe.set_otf_to_ttf(is_otf_to_ttf);
       if (!afe.Run(is_subset_only, is_embed_only, is_rename)) {
         return finish();
       }
@@ -296,7 +298,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
     fsub.SetSubfontDir(output.native() + fs::path::preferred_separator +
                        _ST("subsetted_fonts"));
 
-    if (!fsub.Run(false, is_rename)) {
+    if (!fsub.Run(false, is_rename, is_otf_to_ttf)) {
       return;
     }
 
@@ -307,6 +309,7 @@ void AssfontsRun(const char** input_paths, const unsigned int num_paths,
 
       afe.set_output_dir_path(output.native());
       afe.set_non_ttf_quiet(is_non_ttf_quiet);
+      afe.set_otf_to_ttf(is_otf_to_ttf);
 
       if (!afe.Run(is_subset_only, false, is_rename)) {
         return;

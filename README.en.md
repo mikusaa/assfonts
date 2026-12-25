@@ -100,6 +100,7 @@ Options:
   -c, --font-combined <bool>    !!Experimental!! When there are multiple input files, combine the
                                 (subsetted) fonts with the same fontname together (Default: False)
       --quiet-non-ttf <bool>    Do not warn about embedding non-TTF (e.g. .otf) fonts (Default: False)
+      --otf-to-ttf    <bool>    Convert OTF (CFF) fonts to TTF (Default: False)
   -v, --verbose       <num>     Set logging level (0 to 3), 0 is off  (Default: 3)
   -h, --help                    Get help info
 ```
@@ -114,9 +115,9 @@ Without `-d`, the database `fonts.json` is kept in the data folder above, shared
 
 ### Non-TTF fonts
 
-Per the [ASS specs](http://moodub.free.fr/video/ass-specs.doc), only TrueType fonts can be embedded in an ASS script. assfonts embeds .otf and other fonts anyway: libass-based players such as mpv load them fine, but some players may not. Pass `--quiet-non-ttf` to skip the warnings.
+Per the [ASS specs](http://moodub.free.fr/video/ass-specs.doc), only TrueType fonts can be embedded in an ASS script. By default, assfonts embeds .otf and other fonts anyway: libass-based players such as mpv load them fine, but some players may not. Pass `--quiet-non-ttf` to skip the warnings.
 
-The safe route is to subset only (`-s`), convert the fonts in `<output_dir>/<subtitle_name>_subsetted/` to .ttf with a tool such as [otf2ttf](https://github.com/shimarulin/otf2ttf), then embed only (`-e`):
+To convert CFF/CFF2 OTF fonts to TrueType automatically across all modes, pass `--otf-to-ttf` (or enable **Settings › Processing › Convert OTF fonts to TTF** in the GUI). You can also subset only (`-s`), convert the fonts in `<output_dir>/<subtitle_name>_subsetted/` to .ttf with a tool such as [otf2ttf](https://github.com/shimarulin/otf2ttf), then embed only (`-e`):
 
 ```
 assfonts-cli -s -i <ass_file>

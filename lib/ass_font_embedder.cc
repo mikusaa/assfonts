@@ -27,6 +27,9 @@
 
 #include <ghc/filesystem.hpp>
 
+#include "ass_harfbuzz.h"
+#include "otf_to_ttf.h"
+
 namespace fs = ghc::filesystem;
 
 namespace ass {
@@ -37,6 +40,10 @@ void AssFontEmbedder::set_output_dir_path(const AString& output_dir_path) {
 
 void AssFontEmbedder::set_non_ttf_quiet(const bool is_non_ttf_quiet) {
   is_non_ttf_quiet_ = is_non_ttf_quiet;
+}
+
+void AssFontEmbedder::set_otf_to_ttf(const bool is_otf_to_ttf) {
+  is_otf_to_ttf_ = is_otf_to_ttf;
 }
 
 bool AssFontEmbedder::Run(const bool is_subset_only, const bool is_embed_only,
@@ -120,24 +127,7 @@ bool AssFontEmbedder::WriteFonts(bool& has_none_ttf,
                                  std::ofstream& output_ass) {
   for (const auto& font : subfonts_info_) {
     fs::path font_path(font.subfont_path);
-
-    if (ToLower(font_path.extension().native()) != _ST(".ttf")) {
-      if (!is_non_ttf_quiet_) {
-        logger_->Warn(_ST("\"{}\" is not a TrueType (.ttf) font. Some "
-                          "players may not load it once embedded."),
-                      font_path.native());
-      }
-      has_none_ttf = true;
-    }
-
-    AString a_fontname =
-        font_path.stem().native() + _ST("_0") + font_path.extension().native();
-
-#ifdef _WIN32
-    std::string fontname = WideToU8(a_fontname);
-#else
-    std::string fontname(a_fontname);
-#endif
+    AString embed_ext = font_path.extension().native();
 
     std::ifstream is(font.subfont_path, std::ios::binary);
     if (!is.is_open()) {
@@ -147,11 +137,63 @@ bool AssFontEmbedder::WriteFonts(bool& has_none_ttf,
     std::ostringstream ostrm;
     ostrm << is.rdbuf();
     std::string font_data(ostrm.str());
+    ostrm.clear();
+
+    if (is_otf_to_ttf_ && !font_data.empty()) {
+      bool converted = false;
+      std::string converted_ttf;
+      {
+        HbBlob hb_blob(hb_blob_create_or_fail(
+            font_data.data(), static_cast<unsigned int>(font_data.size()),
+            HB_MEMORY_MODE_READONLY, NULL, NULL));
+        if (hb_blob.get() != nullptr) {
+          HbFace hb_face(
+              hb_face_create(hb_blob.get(), font.font_path.index));
+          if (hb_face.get() != nullptr && IsCffFont(hb_face.get())) {
+            std::string err;
+            if (!ConvertOtfToTtf(hb_face.get(), converted_ttf, err)) {
+#ifdef _WIN32
+              AString err_msg = U8ToWide(err);
+#else
+              AString err_msg = err;
+#endif
+              logger_->Error(
+                  _ST("Failed to convert OTF to TTF: \"{}\"[{}] ({})"),
+                  font.subfont_path, font.font_path.index, err_msg);
+              return false;
+            }
+            converted = true;
+          }
+        }
+      }
+      if (converted) {
+        font_data = std::move(converted_ttf);
+        embed_ext = _ST(".ttf");
+        logger_->Info(_ST("Converted OTF to TTF: \"{}\""), font_path.native());
+      }
+    }
+
+    if (ToLower(embed_ext) != _ST(".ttf")) {
+      if (!is_non_ttf_quiet_) {
+        logger_->Warn(_ST("\"{}\" is not a TrueType (.ttf) font. Some "
+                          "players may not load it once embedded."),
+                      font_path.native());
+      }
+      has_none_ttf = true;
+    }
+
+    AString a_fontname = font_path.stem().native() + _ST("_0") + embed_ext;
+
+#ifdef _WIN32
+    std::string fontname = WideToU8(a_fontname);
+#else
+    std::string fontname(a_fontname);
+#endif
+
     std::string uu_str =
         UUEncode(font_data.c_str(), font_data.c_str() + font_data.size(), true);
     output_ass << "\nfontname: " << fontname << '\n';
     output_ass << uu_str;
-    ostrm.clear();
   }
   return true;
 }

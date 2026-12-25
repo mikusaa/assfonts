@@ -65,7 +65,7 @@ class TaskRunner : public QObject {
 
   // `outputs` holds the output folder of each input. Options: db_path,
   // brightness, subset_only, embed_only, rename, combined, non_ttf_quiet,
-  // multi_thread,
+  // otf_to_ttf, multi_thread,
   // update_db and fonts_dirs (used when update_db is set).
   void OnStartRun(const QStringList inputs, const QStringList outputs,
                   const QVariantMap options);

@@ -100,7 +100,8 @@ class FontSubsetter {
 
   std::vector<FontCheckInfo> Check();
 
-  bool Run(const bool is_no_subset, const bool is_rename = false);
+  bool Run(const bool is_no_subset, const bool is_rename = false,
+           const bool is_otf_to_ttf = false);
 
   std::vector<FontSubsetInfo> get_subfonts_info() const;
 
@@ -122,7 +123,8 @@ class FontSubsetter {
 
   bool set_subfonts_info();
 
-  bool CreateSubfont(FontSubsetInfo& subset_font, const bool is_rename);
+  bool CreateSubfont(FontSubsetInfo& subset_font, const bool is_rename,
+                     const bool is_otf_to_ttf);
 
   bool GetMissingCodepoints(const AString& font_path, const long& font_index,
                             const std::unordered_set<char32_t>& codepoint_set,

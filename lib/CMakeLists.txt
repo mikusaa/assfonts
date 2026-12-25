@@ -14,6 +14,7 @@ set(TARGET_SOURCES font_parser.cc
                    ass_parser.cc
                    font_subsetter.cc
                    ass_font_embedder.cc
+                   otf_to_ttf.cc
                    ass_string.cc
                    ass_utf8.cc
                    ass_freetype.cc

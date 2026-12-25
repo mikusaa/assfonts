@@ -410,6 +410,8 @@ void MainWindow::InitConnects() {
                 settings_->value("Run/MultiThread", false).toBool();
             options["non_ttf_quiet"] =
                 !settings_->value("Run/WarnNonTtf", true).toBool();
+            options["otf_to_ttf"] =
+                settings_->value("Run/OtfToTtf", false).toBool();
             options["update_db"] =
                 process_page_->IsAutoUpdate() && !skip_next_auto_update_;
             options["fonts_dirs"] = library_page_->FontDirs();

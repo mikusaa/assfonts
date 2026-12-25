@@ -34,6 +34,7 @@
 
 #include "ass_harfbuzz.h"
 #include "assfonts.h"
+#include "otf_to_ttf.h"
 
 static const std::u32string ADDITIONAL_CODEPOINTS = []() {
   std::u32string codepoints;
@@ -54,7 +55,8 @@ void FontSubsetter::SetSubfontDir(const AString& subfont_dir) {
   subfont_dir_ = subfont_dir;
 }
 
-bool FontSubsetter::Run(const bool is_no_subset, const bool is_rename) {
+bool FontSubsetter::Run(const bool is_no_subset, const bool is_rename,
+                        const bool is_otf_to_ttf) {
   if (is_no_subset) {
     bool have_missing = false;
     for (const auto& font_set : font_sets_) {
@@ -119,7 +121,7 @@ bool FontSubsetter::Run(const bool is_no_subset, const bool is_rename) {
     }
   }
   for (auto& subset_font : subfonts_info_) {
-    if (!CreateSubfont(subset_font, is_rename)) {
+    if (!CreateSubfont(subset_font, is_rename, is_otf_to_ttf)) {
       logger_->Error(_ST("Subset failed: \"{}\"[{}]"),
                      subset_font.font_path.path, subset_font.font_path.index);
       return false;
@@ -326,7 +328,8 @@ bool FontSubsetter::set_subfonts_info() {
 }
 
 bool FontSubsetter::CreateSubfont(FontSubsetInfo& subset_font,
-                                  const bool is_rename) {
+                                  const bool is_rename,
+                                  const bool is_otf_to_ttf) {
   AString subfont_name_suffix;
   if (is_rename) {
 #ifdef _WIN32
@@ -338,28 +341,6 @@ bool FontSubsetter::CreateSubfont(FontSubsetInfo& subset_font,
     subfont_name_suffix = _ST("subset");
   }
   fs::path input_filepath(subset_font.font_path.path);
-  fs::path output_filepath;
-
-  for (unsigned int i = 0; i < INT_MAX; ++i) {
-    AString index = i == 0 ? _ST("") : _ST("_") + ToAString(i);
-    fs::path filepath(
-        subfont_dir_ + fs::path::preferred_separator +
-        input_filepath.stem().native() + _ST("[") +
-        ToAString(subset_font.font_path.index) + _ST("]_") +
-        subfont_name_suffix + index +
-        ((ToLower(input_filepath.extension().native()) == _ST(".otf") ||
-          ToLower(input_filepath.extension().native()) == _ST(".otc"))
-             ? _ST(".otf")
-             : _ST(".ttf")));
-    std::error_code ec;
-    if (!fs::is_regular_file(filepath, ec)) {
-      output_filepath = filepath;
-      break;
-    }
-  }
-  if (output_filepath.empty()) {
-    return false;
-  }
 
   std::ifstream is(subset_font.font_path.path, std::ios::binary);
   if (!is.is_open()) {
@@ -432,16 +413,66 @@ bool FontSubsetter::CreateSubfont(FontSubsetInfo& subset_font,
   if (subset_face.get() == nullptr) {
     return false;
   }
-  HbBlob subset_blob(hb_face_reference_blob(subset_face.get()));
-  unsigned int len = 0;
-  const char* subset_data = hb_blob_get_data(subset_blob.get(), &len);
+
+  const bool convert_to_ttf = is_otf_to_ttf && IsCffFont(subset_face.get());
+  std::string converted_ttf;
+  if (convert_to_ttf) {
+    std::string err;
+    if (!ConvertOtfToTtf(subset_face.get(), converted_ttf, err)) {
+#ifdef _WIN32
+      AString err_msg = U8ToWide(err);
+#else
+      AString err_msg = err;
+#endif
+      logger_->Error(_ST("Failed to convert OTF to TTF: \"{}\"[{}] ({})"),
+                     subset_font.font_path.path, subset_font.font_path.index,
+                     err_msg);
+      return false;
+    }
+  }
+
+  const AString input_ext = ToLower(input_filepath.extension().native());
+  const AString output_ext =
+      (convert_to_ttf || (input_ext != _ST(".otf") && input_ext != _ST(".otc")))
+          ? _ST(".ttf")
+          : _ST(".otf");
+  fs::path output_filepath;
+  for (unsigned int i = 0; i < INT_MAX; ++i) {
+    AString index = i == 0 ? _ST("") : _ST("_") + ToAString(i);
+    fs::path filepath(subfont_dir_ + fs::path::preferred_separator +
+                      input_filepath.stem().native() + _ST("[") +
+                      ToAString(subset_font.font_path.index) + _ST("]_") +
+                      subfont_name_suffix + index + output_ext);
+    std::error_code ec;
+    if (!fs::is_regular_file(filepath, ec)) {
+      output_filepath = filepath;
+      break;
+    }
+  }
+  if (output_filepath.empty()) {
+    return false;
+  }
+
   std::ofstream subset_file(output_filepath.native(), std::ios::binary);
   if (!subset_file.is_open()) {
     return false;
   }
-  subset_file.write(subset_data, len);
-  if (len == 0) {
-    return false;
+  if (convert_to_ttf) {
+    if (converted_ttf.empty()) {
+      return false;
+    }
+    subset_file.write(converted_ttf.data(),
+                      static_cast<std::streamsize>(converted_ttf.size()));
+    logger_->Info(_ST("Converted OTF to TTF: \"{}\""),
+                  output_filepath.native());
+  } else {
+    HbBlob subset_blob(hb_face_reference_blob(subset_face.get()));
+    unsigned int len = 0;
+    const char* subset_data = hb_blob_get_data(subset_blob.get(), &len);
+    subset_file.write(subset_data, len);
+    if (len == 0) {
+      return false;
+    }
   }
   subset_font.subfont_path = output_filepath.native();
   return true;

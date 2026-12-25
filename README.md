@@ -49,6 +49,7 @@ assfonts 会找出 ASS 字幕用到的字体，把它们子集化，再按 ASS �
 ### 命令行与库
 
 - 新增 `--quiet-non-ttf`，关闭内嵌非 TTF 字体时的警告（图形界面里对应「设置 › 处理方式 › 嵌入 OTF 字体时提示」）。警告文字也改为说明实际风险：基于 libass 的播放器（如 mpv）能正常加载，部分其他播放器可能不行。
+- 新增 `--otf-to-ttf`，开启后在所有模式下自动将 OTF（CFF/CFF2）字体转为 TrueType（.ttf）（图形界面里对应「设置 › 处理 › 自动将 OTF 字体转为 TTF」），默认关闭；转换失败会报错并终止当前字幕的处理。
 - 新增 `AssfontsCheck`、`AssfontsCheckFonts`、`AssfontsAddFonts` 等 API，供图形界面检查缺字体和增量更新数据库。
 - 程序改名：图形界面为 `assfonts`，命令行为 `assfonts-cli`，两者可以放在同一个 bin 目录。设置和字体数据库仍在原来的数据目录。
 
@@ -100,6 +101,7 @@ Options:
   -c, --font-combined <bool>    !!Experimental!! When there are multiple input files, combine the
                                 (subsetted) fonts with the same fontname together (Default: False)
       --quiet-non-ttf <bool>    Do not warn about embedding non-TTF (e.g. .otf) fonts (Default: False)
+      --otf-to-ttf    <bool>    Convert OTF (CFF) fonts to TTF (Default: False)
   -v, --verbose       <num>     Set logging level (0 to 3), 0 is off  (Default: 3)
   -h, --help                    Get help info
 ```
@@ -114,9 +116,9 @@ assfonts-cli -f <你的字体文件夹> -b
 
 ### 关于非 TTF 字体
 
-按照 [ASS 规范](http://moodub.free.fr/video/ass-specs.doc)，只有 TrueType 字体可以嵌入 ASS 字幕。assfonts 会无视这条规定，强制嵌入 .otf 等字体：基于 libass 的播放器（如 mpv）能正常加载，但部分播放器可能加载失败。不需要警告时加上 `--quiet-non-ttf`。
+按照 [ASS 规范](http://moodub.free.fr/video/ass-specs.doc)，只有 TrueType 字体可以嵌入 ASS 字幕。assfonts 默认会无视这条规定，强制嵌入 .otf 等字体：基于 libass 的播放器（如 mpv）能正常加载，但部分播放器可能加载失败。不需要警告时加上 `--quiet-non-ttf`。
 
-最稳妥的做法是先只子集化（`-s`），把 `<输出目录>/<字幕文件名>_subsetted/` 里的字体用 [otf2ttf](https://github.com/shimarulin/otf2ttf) 等工具转成 .ttf，再只内嵌（`-e`）：
+如果需要自动转换为 TrueType，可以加上 `--otf-to-ttf`（或在图形界面「设置 › 处理 › 自动将 OTF 字体转为 TTF」中开启）。也可以手动先只子集化（`-s`），把 `<输出目录>/<字幕文件名>_subsetted/` 里的字体用 [otf2ttf](https://github.com/shimarulin/otf2ttf) 等工具转成 .ttf，再只内嵌（`-e`）：
 
 ```
 assfonts-cli -s -i <ass_file>

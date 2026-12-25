@@ -660,6 +660,16 @@
     </message>
     <message>
         <location filename="../log_translator.cc" line="187" />
+        <source>Converted OTF to TTF: "%1"</source>
+        <translation>已将 OTF 转为 TTF：「%1」</translation>
+    </message>
+    <message>
+        <location filename="../log_translator.cc" line="192" />
+        <source>Failed to convert OTF to TTF: "%1" (%2)</source>
+        <translation>OTF 转 TTF 失败：「%1」（%2）</translation>
+    </message>
+    <message>
+        <location filename="../log_translator.cc" line="187" />
         <source>Wrote subtitle with embedded fonts "%1"</source>
         <translation>已输出内嵌字体的字幕「%1」</translation>
     </message>
@@ -1392,6 +1402,16 @@ A whole season can be processed at once</source>
         <location filename="../settings_page.cc" line="119" />
         <source>Only when every file succeeded.</source>
         <translation>全部成功时才打开。</translation>
+    </message>
+    <message>
+        <location filename="../settings_page.cc" line="124" />
+        <source>Convert OTF fonts to TTF</source>
+        <translation>自动将 OTF 字体转为 TTF</translation>
+    </message>
+    <message>
+        <location filename="../settings_page.cc" line="125" />
+        <source>Converts OpenType CFF fonts to TrueType for better player compatibility.</source>
+        <translation>将 OpenType CFF 字体转换为 TrueType，以获得更好的播放器兼容性。</translation>
     </message>
     <message>
         <location filename="../settings_page.cc" line="120" />
